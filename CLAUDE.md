@@ -22,5 +22,5 @@
 
 - /docs:    說明文件
 - /spec:    規格文件
-- /src:     source code, root of dotnet solution file, use dotnet 10 as default runtime
+- /src:     source code；預設技術棧為 shell＋agent skill＋HTML/JS＋Python，除非其他程式語言有明顯優勢（2026-07-03 拍板，見 docs/decisions/）
 - README.md 
