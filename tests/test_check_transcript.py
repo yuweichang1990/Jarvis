@@ -1,0 +1,256 @@
+"""C-09 逐字稿程式化檢查器測試。
+
+測試策略：
+- 違規 fixture 恰 2 條（turn 2 → R1，turn 4 → R3）
+- 乾淨 fixture 0 條
+- 結構壞 → StructureError
+- R1 邊界（3 個不違規、4 個違規）
+- R4 未知圖 id
+
+所有 catalog 相關測試一律用 tests/fixtures/checker/catalog-mini.json，
+不依賴 src/jarvis/data/catalog.json（平行開發隔離）。
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+# check_transcript 由 conftest.py 注入的 scripts/ 路徑匯入
+import check_transcript as ct
+
+# ────────────────────────── fixtures ──────────────────────────
+
+FIXTURES = Path(__file__).parent / "fixtures"
+TRANSCRIPTS = FIXTURES / "transcripts"
+CHECKER = FIXTURES / "checker"
+
+
+@pytest.fixture
+def mini_catalog_path() -> Path:
+    """迷你圖目錄的路徑。"""
+    return CHECKER / "catalog-mini.json"
+
+
+@pytest.fixture
+def mini_catalog(mini_catalog_path: Path) -> list[dict]:
+    """載入並驗證迷你圖目錄。"""
+    from lib.schema import validate
+    data = json.loads(mini_catalog_path.read_text(encoding="utf-8"))
+    return validate(data, "catalog")
+
+
+@pytest.fixture
+def name_to_id(mini_catalog: list[dict]) -> dict[str, str]:
+    """由迷你 catalog 建立的 name/id → catalog_id 對照表。"""
+    return ct.build_catalog_index(mini_catalog)
+
+
+# ──────────────────── 整合測試：violating fixture ────────────────────
+
+def test_violating_has_exactly_2_violations(mini_catalog_path: Path) -> None:
+    """transcript-violating.json 應有恰好 2 條違規。"""
+    data = json.loads((TRANSCRIPTS / "transcript-violating.json").read_text(encoding="utf-8"))
+    turns = ct.validate_structure(data)
+    catalog = json.loads(mini_catalog_path.read_text(encoding="utf-8"))
+    from lib.schema import validate
+    catalog = validate(catalog, "catalog")
+    violations = ct.check_transcript(turns, catalog)
+    assert len(violations) == 2, f"期望 2 條違規，實際：{violations}"
+
+
+def test_violating_violation_rules_and_turns(mini_catalog_path: Path) -> None:
+    """violating fixture 的兩條違規 rule 與 turn 必須正確（turn 2 → R1，turn 4 → R3）。"""
+    data = json.loads((TRANSCRIPTS / "transcript-violating.json").read_text(encoding="utf-8"))
+    turns = ct.validate_structure(data)
+    from lib.schema import validate
+    catalog = validate(json.loads(mini_catalog_path.read_text(encoding="utf-8")), "catalog")
+    violations = ct.check_transcript(turns, catalog)
+
+    by_rule = {v["rule"]: v for v in violations}
+    assert "R1" in by_rule, f"缺少 R1 違規，實際：{violations}"
+    assert "R3" in by_rule, f"缺少 R3 違規，實際：{violations}"
+    assert by_rule["R1"]["turn"] == 2, f"R1 應在第 2 輪，實際：{by_rule['R1']}"
+    assert by_rule["R3"]["turn"] == 4, f"R3 應在第 4 輪，實際：{by_rule['R3']}"
+    # 違規物件必須含 detail 字串
+    assert isinstance(by_rule["R1"].get("detail"), str)
+    assert isinstance(by_rule["R3"].get("detail"), str)
+
+
+# ──────────────────── 整合測試：clean fixture ────────────────────
+
+def test_clean_has_0_violations(mini_catalog_path: Path) -> None:
+    """transcript-clean.json 應有 0 條違規。"""
+    data = json.loads((TRANSCRIPTS / "transcript-clean.json").read_text(encoding="utf-8"))
+    turns = ct.validate_structure(data)
+    from lib.schema import validate
+    catalog = validate(json.loads(mini_catalog_path.read_text(encoding="utf-8")), "catalog")
+    violations = ct.check_transcript(turns, catalog)
+    assert violations == [], f"期望 0 違規，實際：{violations}"
+
+
+# ──────────────────── 整合測試：R4 未知 id ────────────────────
+
+def test_r4_unknown_diagrams_emitted_id(mini_catalog: list[dict]) -> None:
+    """diagrams_emitted 含未知 id → R4 違規。"""
+    turns = [
+        {
+            "turn": 1,
+            "user": "哈囉",
+            "assistant": "你好，請問你想做什麼？",
+            "diagrams_emitted": ["nonexistent-chart"],
+        }
+    ]
+    violations = ct.check_transcript(turns, mini_catalog)
+    r4_violations = [v for v in violations if v["rule"] == "R4"]
+    assert len(r4_violations) == 1, f"期望 1 條 R4 違規，實際：{violations}"
+    assert r4_violations[0]["turn"] == 1
+
+
+# ──────────────────── 結構驗證 ────────────────────
+
+def test_structure_missing_assistant_key_raises() -> None:
+    """缺少 assistant 鍵應 raise StructureError（fail-closed）。"""
+    malformed = [
+        {
+            "turn": 1,
+            "user": "哈囉",
+            # assistant 鍵故意缺失
+            "diagrams_emitted": [],
+        }
+    ]
+    with pytest.raises(ct.StructureError, match="assistant"):
+        ct.validate_structure(malformed)
+
+
+def test_structure_non_consecutive_turn_raises() -> None:
+    """turn 不連續應 raise StructureError。"""
+    bad = [
+        {"turn": 1, "user": "a", "assistant": "b？", "diagrams_emitted": []},
+        {"turn": 3, "user": "c", "assistant": "d？", "diagrams_emitted": []},  # 跳號
+    ]
+    with pytest.raises(ct.StructureError, match="turn"):
+        ct.validate_structure(bad)
+
+
+def test_structure_not_array_raises() -> None:
+    """逐字稿不是陣列應 raise StructureError。"""
+    with pytest.raises(ct.StructureError):
+        ct.validate_structure({"turn": 1})  # 物件不是陣列
+
+
+# ──────────────────── R1 邊界測試 ────────────────────
+
+def test_r1_boundary_exactly_3_names_not_a_violation(name_to_id: dict[str, str]) -> None:
+    """恰好 3 個不同圖名：不觸發 R1。"""
+    # 橋接圖、使用者旅程圖、資料關係圖 = 3 個，不超過 3
+    text = "我們可以考慮橋接圖、使用者旅程圖，或是資料關係圖，看哪個最合適。"
+    assert ct.check_r1(text, name_to_id) is False, "3 個圖名不應違規"
+
+
+def test_r1_boundary_exactly_4_names_is_violation(name_to_id: dict[str, str]) -> None:
+    """恰好 4 個不同圖名：觸發 R1。"""
+    # 橋接圖、使用者旅程圖、資料關係圖、使用案例圖 = 4 個，超過 3
+    text = "選項有橋接圖、使用者旅程圖、資料關係圖，以及使用案例圖。"
+    assert ct.check_r1(text, name_to_id) is True, "4 個圖名應違規"
+
+
+def test_r1_code_fence_excluded(name_to_id: dict[str, str]) -> None:
+    """程式碼圍欄內的圖名不計入 R1 統計。"""
+    # 圍欄外 1 個，圍欄內 4 個 → 圍欄外只有 1 個，不違規
+    text = (
+        "我建議用橋接圖來呈現流程。\n"
+        "```\n"
+        "橋接圖、使用者旅程圖、資料關係圖、使用案例圖\n"
+        "```\n"
+        "以上是示意。"
+    )
+    assert ct.check_r1(text, name_to_id) is False, "圍欄內圖名不應計入"
+
+
+def test_r1_ascii_id_no_substring_false_positive(name_to_id: dict[str, str]) -> None:
+    """英文 id 不可因子字串誤命中而觸發 R1。
+
+    catalog 中 'er'（資料關係圖）是兩字母短 id。若文字只包含
+    3 個中文圖名加英文詞彙 'user'（內含 'er'），不應被誤計為 4 個圖，
+    因此 R1 不應違規。
+    """
+    # 橋接圖 + 使用者旅程圖 + 影響地圖 = 3 個，'user' 含子字串 'er' 不算圖名
+    text = "我們可用橋接圖、使用者旅程圖、影響地圖來呈現。The user story is important."
+    assert ct.check_r1(text, name_to_id) is False, (
+        "'er' 子字串誤命中 'user' 導致 R1 誤判違規"
+    )
+
+
+# ──────────────────── R2 純函式測試 ────────────────────
+
+def test_r2_detects_select_pattern() -> None:
+    """含「請選一張圖」類樣式應被 R2 偵測。"""
+    assert ct.check_r2("請你選一張圖吧。") is True
+
+
+def test_r2_detects_which_diagram_pattern() -> None:
+    """含「你要哪張圖」類樣式應被 R2 偵測。"""
+    assert ct.check_r2("你要哪一張圖呢？") is True
+
+
+def test_r2_clean_text_not_flagged() -> None:
+    """正常白話問句不應觸發 R2。"""
+    assert ct.check_r2("你覺得這個流程有沒有什麼遺漏的地方？") is False
+
+
+# ──────────────────── R3 純函式測試 ────────────────────
+
+def test_r3_single_question_mark_ok() -> None:
+    """非最後一輪，剛好 1 個問號 → 不違規。"""
+    assert ct.check_r3("你預期的使用者是哪些人？", is_last=False) is False
+
+
+def test_r3_three_question_marks_violation() -> None:
+    """非最後一輪，3 個問號 → 違規。"""
+    assert ct.check_r3("你要哪種？什麼時候用？有沒有例外？", is_last=False) is True
+
+
+def test_r3_zero_question_mark_non_last_violation() -> None:
+    """非最後一輪，0 個問號 → 違規（沒問就沒推進）。"""
+    assert ct.check_r3("好的，我了解了。", is_last=False) is True
+
+
+def test_r3_zero_question_mark_last_turn_ok() -> None:
+    """最後一輪，0 個問號 → 允許（交付回合可不問）。"""
+    assert ct.check_r3("好的，我幫你整理一下。", is_last=True) is False
+
+
+def test_r3_one_question_mark_last_turn_ok() -> None:
+    """最後一輪，1 個問號 → 允許。"""
+    assert ct.check_r3("好的，還有什麼需要補充嗎？", is_last=True) is False
+
+
+def test_r3_code_fence_excluded() -> None:
+    """圍欄內的問號不計入 R3。"""
+    text = (
+        "我來整理一下你的需求。\n"
+        "```\n"
+        "你要哪種？什麼時候用？有沒有例外？\n"
+        "```\n"
+        "請問還有其他需求嗎？"
+    )
+    # 圍欄外只有 1 個問號 → 不違規
+    assert ct.check_r3(text, is_last=False) is False
+
+
+# ──────────────────── R4 純函式測試 ────────────────────
+
+def test_r4_known_ids_pass(mini_catalog: list[dict]) -> None:
+    """已知 id 不產生違規。"""
+    catalog_ids = {e["id"] for e in mini_catalog}
+    unknown = ct.check_r4(["bridge", "journey"], catalog_ids)
+    assert unknown == []
+
+
+def test_r4_unknown_id_returned(mini_catalog: list[dict]) -> None:
+    """未知 id 要被回傳。"""
+    catalog_ids = {e["id"] for e in mini_catalog}
+    unknown = ct.check_r4(["bridge", "nonexistent"], catalog_ids)
+    assert "nonexistent" in unknown

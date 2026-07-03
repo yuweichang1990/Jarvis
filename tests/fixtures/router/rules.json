@@ -1,0 +1,31 @@
+[
+  {
+    "when": {"phase": "intent_open"},
+    "primary": "bridge",
+    "alternatives": []
+  },
+  {
+    "when": {"phase": "intent_clarify", "intentCategory": ["unclear"]},
+    "primary": "bridge",
+    "alternatives": []
+  },
+  {
+    "when": {
+      "phase": "arch_design",
+      "intentCategory": ["data"],
+      "maturityGate": [{"axis": "problemAndAudience", "gte": 0.9}]
+    },
+    "primary": "journey",
+    "alternatives": []
+  },
+  {
+    "when": {"phase": "arch_design", "intentCategory": ["data"]},
+    "primary": "er",
+    "alternatives": ["data-flow"]
+  },
+  {
+    "when": {"phase": "ops", "intentCategory": ["ops_concern"]},
+    "primary": "deployment",
+    "alternatives": ["scalability", "ha"]
+  }
+]

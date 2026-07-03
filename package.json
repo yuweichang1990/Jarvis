@@ -1,0 +1,9 @@
+{
+  "name": "jarvis-dev-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "開發工具套件（mermaid-cli 用於 C-06 mmdlint）",
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "^11"
+  }
+}

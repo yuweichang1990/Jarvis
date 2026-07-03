@@ -1,0 +1,26 @@
+{
+  "intent_md": "## 意圖概述\n\n我想做一個讓鄰居之間可以互相借用工具的應用程式。\n\n主要解決的痛點是：閒置的電鑽、梯子、園藝工具很少用到，但買了很貴；鄰居有需要時卻找不到人借。\n\n目標使用者：住在同一社區、彼此有基本信任的鄰居。",
+  "session": {
+    "phase": "intent_open",
+    "axisMaturity": {
+      "problemAndAudience": 0.2,
+      "userFlow": 0.1,
+      "businessValue": 0.1
+    },
+    "intentCategory": "unclear",
+    "diagrams": [
+      {
+        "catalogId": "bridge",
+        "file": "diagrams/00-bridge.mmd"
+      }
+    ]
+  },
+  "diagrams": [
+    {
+      "catalogId": "bridge",
+      "file": "diagrams/00-bridge.mmd",
+      "mermaid": "flowchart LR\n  Goal[\"目標：鄰里合作\"] --> Intent[\"意圖：閒置工具共享\"]\n  Intent --> Scenario[\"場景：鄰居借工具\"]\n  Scenario --> Capability[\"能力：媒合＋預約＋歸還確認\"]",
+      "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似"
+    }
+  ]
+}

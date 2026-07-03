@@ -1,4 +1,4 @@
-# 把技能套件 src/jarvis/ 佈署到 .claude/skills/jarvis/（開發用）
+﻿# 把技能套件 src/jarvis/ 佈署到 .claude/skills/jarvis/（開發用）
 # 用法：
 #   .\scripts\install-skill.ps1            # 佈到本 repo 的 .claude/skills/jarvis（只在本 repo 生效）
 #   .\scripts\install-skill.ps1 -Global    # 佈到 ~/.claude/skills/jarvis（所有工作區生效）
@@ -33,3 +33,4 @@ if ($LASTEXITCODE -ge 8) {
 }
 
 Write-Host "已佈署：$source -> $target"
+exit 0

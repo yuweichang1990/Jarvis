@@ -1,0 +1,99 @@
+[
+  {
+    "id": "bridge",
+    "name": "開場橋接圖",
+    "half": "intent",
+    "phase": "intent_open",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似",
+    "seed": "none",
+    "priority": "P0"
+  },
+  {
+    "id": "journey",
+    "name": "使用者旅程圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "journey",
+    "fidelity": "native",
+    "approxNote": "Mermaid journey 僅提供單一情緒軸，比完整旅程圖少了一些維度",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "impact-map",
+    "name": "影響地圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 Impact Map 型別",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "use-case",
+    "name": "使用案例圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 Use Case 型別",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "er",
+    "name": "ER 圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "erDiagram",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  },
+  {
+    "id": "data-flow",
+    "name": "資料流圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "flowchart",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  },
+  {
+    "id": "deployment",
+    "name": "部署圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  },
+  {
+    "id": "scalability",
+    "name": "擴展性圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  },
+  {
+    "id": "ha",
+    "name": "高可用圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  }
+]

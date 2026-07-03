@@ -1,0 +1,99 @@
+"""P0 整合測試：元件接「真資料檔」互相咬合（波次 4）。
+
+單元測試各自用 fixture 保持隔離；這支專門驗「真 catalog／真規則表／真 StageGuide」
+之間的接縫——2026-07-04 整合時抓到的兩個縫（router 預設路徑數錯層、
+checker fixture 圖名與真目錄對不上）都在這裡釘成回歸測試。
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPTS = REPO / "src" / "jarvis" / "scripts"
+DATA = REPO / "src" / "jarvis" / "data"
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _run(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / script), *args],
+        capture_output=True, text=True, encoding="utf-8", cwd=str(REPO),
+    )
+
+
+def test_real_catalog_has_23_entries_and_bridge_is_only_p0() -> None:
+    catalog = json.loads((DATA / "catalog.json").read_text(encoding="utf-8"))
+    assert len(catalog) == 23
+    p0 = [e["id"] for e in catalog if e["priority"] == "P0"]
+    assert p0 == ["bridge"]
+
+
+def test_router_default_paths_resolve_real_data() -> None:
+    """回歸：router 預設路徑曾數錯層（parents[2]→src/data），不帶 --catalog 必須能跑。"""
+    signal = json.dumps({
+        "phase": "intent_open",
+        "axisMaturity": {"problemAndAudience": 0.1, "userFlow": 0.1, "businessValue": 0.1},
+        "intentCategory": "unclear",
+    })
+    proc = _run("router.py", "--signal", signal)
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout)
+    assert result["primary"]["id"] == "bridge"
+
+
+def test_router_real_rules_arch_design_data_to_er() -> None:
+    signal = json.dumps({
+        "phase": "arch_design",
+        "axisMaturity": {"problemAndAudience": 0.9, "userFlow": 0.8, "businessValue": 0.7},
+        "intentCategory": "data",
+    })
+    proc = _run("router.py", "--signal", signal)
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout)
+    assert result["primary"]["id"] == "er"
+    assert [a["id"] for a in result["alternatives"]] == ["data-flow"]
+
+
+def test_checker_violating_fixture_against_real_catalog() -> None:
+    """回歸：violating fixture 的圖名必須與真目錄對得上，R1＋R3 恰好 2 條。"""
+    proc = _run(
+        "check_transcript.py",
+        str(FIXTURES / "transcripts" / "transcript-violating.json"),
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    rules = [json.loads(line)["rule"] for line in proc.stdout.strip().splitlines()]
+    assert sorted(rules) == ["R1", "R3"]
+
+
+def test_checker_clean_fixture_against_real_catalog() -> None:
+    proc = _run(
+        "check_transcript.py",
+        str(FIXTURES / "transcripts" / "transcript-clean.json"),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_dossier_update_bridge_against_real_catalog(tmp_path: Path) -> None:
+    """PLAN C-05 驗收情境 1，用真目錄（近似註記由 catalog 自動帶入）。"""
+    dossier = tmp_path / "demo"
+    proc = _run(
+        "dossier.py", "write",
+        "--dossier", str(dossier),
+        "--update", str(FIXTURES / "update_bridge.json"),
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert (dossier / "intent.md").exists()
+    assert (dossier / "diagrams" / "00-bridge.mmd").exists()
+    readme = (dossier / "README.md").read_text(encoding="utf-8")
+    assert "開場橋接圖" in readme
+    assert "無原生橋接圖型別" in readme  # 近似括號註記從真目錄帶入
+
+
+def test_stage_guide_default_base_dir() -> None:
+    proc = _run("stage_guide.py", "--stage", "intent_open")
+    assert proc.returncode == 0, proc.stderr
+    guide = json.loads(proc.stdout)
+    assert guide["referenceQuestions"][0] == "用你自己的話跟我說，你想做什麼？"

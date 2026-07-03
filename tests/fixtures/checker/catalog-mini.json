@@ -1,0 +1,65 @@
+[
+  {
+    "id": "bridge",
+    "name": "橋接圖",
+    "half": "intent",
+    "phase": "intent_open",
+    "mermaidType": "flowchart",
+    "fidelity": "native",
+    "seed": "strongest",
+    "priority": "P0"
+  },
+  {
+    "id": "journey",
+    "name": "使用者旅程圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "journey",
+    "fidelity": "native",
+    "approxNote": "以情緒走勢呈現一個主要使用情境（單一情緒軸）",
+    "seed": "medium",
+    "priority": "P1"
+  },
+  {
+    "id": "er",
+    "name": "資料關係圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "erDiagram",
+    "fidelity": "native",
+    "seed": "weak",
+    "priority": "P2"
+  },
+  {
+    "id": "use-case",
+    "name": "使用案例圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "以流程圖近似呈現使用案例（非 UML 原生）",
+    "seed": "weak",
+    "priority": "P1"
+  },
+  {
+    "id": "impact-map",
+    "name": "影響地圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "mindmap",
+    "fidelity": "approximate",
+    "approxNote": "以心智圖近似呈現目標—行為—影響鏈",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "sequence",
+    "name": "循序圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "sequenceDiagram",
+    "fidelity": "native",
+    "seed": "none",
+    "priority": "P2"
+  }
+]

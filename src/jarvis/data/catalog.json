@@ -1,0 +1,249 @@
+[
+  {
+    "id": "bridge",
+    "name": "開場橋接圖",
+    "half": "intent",
+    "phase": "intent_open",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似",
+    "seed": "none",
+    "priority": "P0"
+  },
+  {
+    "id": "journey",
+    "name": "使用者旅程圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "journey",
+    "fidelity": "native",
+    "approxNote": "Mermaid journey 原生型別僅單一情緒軸，維度較完整旅程圖少",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "impact-map",
+    "name": "影響地圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "flowchart",
+    "altMermaidType": "mindmap",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 Impact Map 型別",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "use-case",
+    "name": "使用案例圖",
+    "half": "intent",
+    "phase": "intent_clarify",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 Use Case 型別",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "story-map",
+    "name": "使用者故事地圖",
+    "half": "intent",
+    "phase": "capability_split",
+    "mermaidType": "table",
+    "altMermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "無原生 Story Map 型別，以表格近似",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "value-stream",
+    "name": "價值流圖",
+    "half": "intent",
+    "phase": "capability_split",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "無原生 Value Stream 型別",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "capability-map",
+    "name": "業務能力地圖",
+    "half": "intent",
+    "phase": "capability_split",
+    "mermaidType": "mindmap",
+    "fidelity": "approximate",
+    "approxNote": "無原生 Capability Map 型別，以 mindmap 近似",
+    "seed": "none",
+    "priority": "P1"
+  },
+  {
+    "id": "high-level-arch",
+    "name": "架構總覽",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "flowchart",
+    "fidelity": "native",
+    "seed": "strong",
+    "priority": "P2"
+  },
+  {
+    "id": "sequence",
+    "name": "時序圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "sequenceDiagram",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  },
+  {
+    "id": "data-flow",
+    "name": "資料流圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "flowchart",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  },
+  {
+    "id": "er",
+    "name": "ER 圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "erDiagram",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  },
+  {
+    "id": "state",
+    "name": "狀態機圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "stateDiagram-v2",
+    "fidelity": "native",
+    "seed": "weak",
+    "priority": "P2"
+  },
+  {
+    "id": "component",
+    "name": "元件圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "flowchart",
+    "altMermaidType": "classDiagram",
+    "fidelity": "native",
+    "seed": "strong",
+    "priority": "P2"
+  },
+  {
+    "id": "dependency",
+    "name": "依賴圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "flowchart",
+    "fidelity": "native",
+    "seed": "strongest",
+    "priority": "P2"
+  },
+  {
+    "id": "request-flow",
+    "name": "請求/事件流圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "flowchart",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  },
+  {
+    "id": "c4-container",
+    "name": "C4 容器圖（C2）",
+    "half": "architecture",
+    "phase": "arch_drilldown",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 C4，以 flowchart 近似",
+    "seed": "strong",
+    "priority": "P3"
+  },
+  {
+    "id": "c4-context",
+    "name": "C4 系統脈絡圖（C1）",
+    "half": "architecture",
+    "phase": "arch_drilldown",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 C4，以 flowchart 近似",
+    "seed": "none",
+    "priority": "P3"
+  },
+  {
+    "id": "c4-component",
+    "name": "C4 元件圖（C3）",
+    "half": "architecture",
+    "phase": "arch_drilldown",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無原生 C4，以 flowchart 近似",
+    "seed": "strong",
+    "priority": "P3"
+  },
+  {
+    "id": "c4-code",
+    "name": "C4 程式碼圖（C4）",
+    "half": "architecture",
+    "phase": "arch_drilldown",
+    "mermaidType": "classDiagram",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P3"
+  },
+  {
+    "id": "deployment",
+    "name": "部署圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  },
+  {
+    "id": "network",
+    "name": "網路拓撲圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  },
+  {
+    "id": "ha",
+    "name": "高可用圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  },
+  {
+    "id": "scalability",
+    "name": "擴展性圖",
+    "half": "architecture",
+    "phase": "ops",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "Mermaid 無對應原生型別，以 flowchart 分群近似",
+    "seed": "none",
+    "priority": "P3"
+  }
+]

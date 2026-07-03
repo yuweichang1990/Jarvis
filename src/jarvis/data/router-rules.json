@@ -1,0 +1,52 @@
+[
+  {
+    "when": {"phase": "intent_open"},
+    "primary": "bridge",
+    "alternatives": []
+  },
+  {
+    "when": {"phase": "intent_clarify", "intentCategory": ["user_flow"]},
+    "primary": "journey",
+    "alternatives": ["impact-map", "use-case"]
+  },
+  {
+    "when": {"phase": "intent_clarify", "intentCategory": ["who_or_pain"]},
+    "primary": "impact-map",
+    "alternatives": ["use-case", "journey"]
+  },
+  {
+    "when": {"phase": "capability_split", "intentCategory": ["capability"]},
+    "primary": "story-map",
+    "alternatives": ["capability-map"]
+  },
+  {
+    "when": {"phase": "arch_design", "intentCategory": ["structure"]},
+    "primary": "high-level-arch",
+    "alternatives": ["c4-container"]
+  },
+  {
+    "when": {"phase": "arch_design", "intentCategory": ["interaction"]},
+    "primary": "sequence",
+    "alternatives": ["data-flow"]
+  },
+  {
+    "when": {"phase": "arch_design", "intentCategory": ["data"]},
+    "primary": "er",
+    "alternatives": ["data-flow"]
+  },
+  {
+    "when": {"phase": "arch_design", "intentCategory": ["lifecycle"]},
+    "primary": "state",
+    "alternatives": []
+  },
+  {
+    "when": {"phase": "arch_design", "intentCategory": ["dependency"]},
+    "primary": "dependency",
+    "alternatives": ["component"]
+  },
+  {
+    "when": {"phase": "ops", "intentCategory": ["ops_concern"]},
+    "primary": "deployment",
+    "alternatives": ["scalability", "ha"]
+  }
+]
