@@ -1,0 +1,9 @@
+{
+  "phase": "nope",
+  "intentCategory": "data",
+  "axisMaturity": {
+    "problemAndAudience": 0.5,
+    "userFlow": 0.5,
+    "businessValue": 0.5
+  }
+}

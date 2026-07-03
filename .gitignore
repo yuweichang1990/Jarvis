@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node（mmdc / mermaid-cli 與 P2.5 檢視器）
+node_modules/
+
+# 測試與驗收的暫存產出
+out/

@@ -1,0 +1,24 @@
+{
+  "phase": "arch_design",
+  "intentCategory": "data",
+  "lastUserIntent": "我想把使用者、物品、預約這些資料存起來",
+  "axisMaturity": {
+    "problemAndAudience": 0.9,
+    "userFlow": 0.8,
+    "businessValue": 0.7
+  },
+  "cards": [
+    {
+      "type": "value",
+      "title": "鄰居願意把工具外借",
+      "status": "assumption",
+      "unresolvedFields": ["願意外借的比例"]
+    }
+  ],
+  "diagrams": [
+    { "catalogId": "bridge", "file": "diagrams/00-bridge.mmd", "state": "rendered" }
+  ],
+  "challenges": [
+    { "angle": "面交安全", "severity": "high", "answered": false }
+  ]
+}

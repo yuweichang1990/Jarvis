@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis:anchored-gesture",
+  "title": "AnchoredGesture",
+  "description": "帶錨點手勢（spec/08 §8.1、§6.5）：幾何對位器（getBBox，不靠 LLM）產出、交給 LLM 判讀的手勢。text 欄位須已過清洗通道。confidence 低於門檻（預設 0.6）→ 先問使用者再動手。",
+  "type": "object",
+  "required": ["kind", "confidence"],
+  "additionalProperties": false,
+  "properties": {
+    "kind": { "enum": ["connect", "label", "group", "delete"] },
+    "from": { "type": "string", "minLength": 1, "description": "connect：邊的起點框 nodeId" },
+    "to": { "type": "string", "minLength": 1, "description": "connect：邊的終點框 nodeId" },
+    "target": { "type": "string", "minLength": 1, "description": "label/delete：作用對象 nodeId 或 edgeId" },
+    "text": { "type": "string", "description": "label：標籤或新名（已過清洗通道）" },
+    "members": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "group：被圈起來的框 nodeId 清單"
+    },
+    "name": { "type": "string", "description": "group：subgraph 名稱" },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+  },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "connect" } }, "required": ["kind"] }, "then": { "required": ["from", "to"] } },
+    { "if": { "properties": { "kind": { "const": "label" } }, "required": ["kind"] }, "then": { "required": ["target", "text"] } },
+    { "if": { "properties": { "kind": { "const": "group" } }, "required": ["kind"] }, "then": { "required": ["members"] } },
+    { "if": { "properties": { "kind": { "const": "delete" } }, "required": ["kind"] }, "then": { "required": ["target"] } }
+  ]
+}

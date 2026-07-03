@@ -1,0 +1,142 @@
+"""C-01 資料契約驗收測試（對應 docs/PLAN.md C-01 驗收情境）。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from lib.schema import SchemaValidationError, validate
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _load(name: str) -> dict:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+# ---------- session ----------
+
+def test_valid_session_passes_and_returns_copy() -> None:
+    obj = _load("session-valid.json")
+    result = validate(obj, "session")
+    assert result == obj
+    assert result is not obj  # 回傳 deep copy，不共用參照（不可變原則）
+    result["phase"] = "ops"
+    assert obj["phase"] == "arch_design"
+
+
+def test_bad_phase_enum_rejected() -> None:
+    with pytest.raises(SchemaValidationError, match="phase"):
+        validate(_load("session-bad-enum.json"), "session")
+
+
+def test_maturity_out_of_range_rejected() -> None:
+    obj = _load("session-valid.json")
+    obj["axisMaturity"]["userFlow"] = 1.5
+    with pytest.raises(SchemaValidationError, match="userFlow"):
+        validate(obj, "session")
+
+
+def test_missing_required_axis_rejected() -> None:
+    obj = _load("session-valid.json")
+    del obj["axisMaturity"]["businessValue"]
+    with pytest.raises(SchemaValidationError):
+        validate(obj, "session")
+
+
+def test_value_card_requires_status() -> None:
+    obj = _load("session-valid.json")
+    del obj["cards"][0]["status"]  # 價值卡不標 assumption|validated → 拒絕（絕不腦補預設）
+    with pytest.raises(SchemaValidationError, match="status"):
+        validate(obj, "session")
+
+
+def test_unknown_top_level_field_rejected() -> None:
+    obj = _load("session-valid.json")
+    obj["surprise"] = True
+    with pytest.raises(SchemaValidationError):
+        validate(obj, "session")
+
+
+# ---------- catalog ----------
+
+def _catalog_entry(**overrides: object) -> dict:
+    entry: dict = {
+        "id": "bridge",
+        "name": "開場橋接圖",
+        "half": "intent",
+        "phase": "intent_open",
+        "mermaidType": "flowchart",
+        "fidelity": "approximate",
+        "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似",
+        "seed": "none",
+        "priority": "P0",
+    }
+    entry.update(overrides)
+    return entry
+
+
+def test_valid_catalog_entry_passes() -> None:
+    validate([_catalog_entry()], "catalog")
+
+
+def test_approximate_without_approx_note_rejected() -> None:
+    entry = _catalog_entry()
+    del entry["approxNote"]  # ADR-3：近似圖漏註記＝沒通過驗收
+    with pytest.raises(SchemaValidationError, match="approxNote"):
+        validate([entry], "catalog")
+
+
+def test_native_entry_without_note_passes() -> None:
+    entry = _catalog_entry(id="er", name="ER 圖", half="architecture", phase="arch_design",
+                           mermaidType="erDiagram", fidelity="native", seed="medium", priority="P2")
+    del entry["approxNote"]
+    validate([entry], "catalog")
+
+
+# ---------- stage-guide ----------
+
+def _stage_guide() -> dict:
+    return {
+        "stageId": "intent_open",
+        "version": "v1",
+        "goal": "讓使用者說出想做什麼、為誰、解決什麼痛",
+        "notGoals": ["別問技術/實作"],
+        "referenceQuestions": ["用你自己的話跟我說，你想做什麼？"],
+        "hardRails": ["每輪只問一個問題"],
+        "fallback": "退回 referenceQuestions 第一條",
+    }
+
+
+def test_valid_stage_guide_passes() -> None:
+    validate(_stage_guide(), "stage-guide")
+
+
+def test_stage_guide_missing_fallback_rejected() -> None:
+    guide = _stage_guide()
+    del guide["fallback"]
+    with pytest.raises(SchemaValidationError, match="fallback"):
+        validate(guide, "stage-guide")
+
+
+# ---------- anchored-gesture ----------
+
+def test_connect_gesture_requires_endpoints() -> None:
+    validate({"kind": "connect", "from": "app", "to": "cache", "confidence": 0.9},
+             "anchored-gesture")
+    with pytest.raises(SchemaValidationError):
+        validate({"kind": "connect", "from": "app", "confidence": 0.9}, "anchored-gesture")
+
+
+def test_group_gesture_requires_members() -> None:
+    validate({"kind": "group", "members": ["user", "review"], "name": "信任模組",
+              "confidence": 0.8}, "anchored-gesture")
+    with pytest.raises(SchemaValidationError):
+        validate({"kind": "group", "name": "信任模組", "confidence": 0.8}, "anchored-gesture")
+
+
+# ---------- 驗證器本身 ----------
+
+def test_unknown_schema_name_fail_closed() -> None:
+    with pytest.raises(SchemaValidationError, match="未知的 schema"):
+        validate({}, "nonexistent")

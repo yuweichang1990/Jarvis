@@ -1,0 +1,96 @@
+"""共用 schema 驗證器（C-01）。
+
+所有元件在讀寫邊界呼叫 validate()：LLM 產出、session.json、圖目錄、
+StageGuide、手勢清單都先驗證再使用（spec/08 §8.8 三道關卡之一）。
+驗證不過一律 raise SchemaValidationError（fail-closed），不回傳半套資料。
+
+CLI 用法：
+    python src/jarvis/scripts/lib/schema.py --check <file.json> --schema <name>
+    通過 exit 0；不合法 exit 2（stderr 含 SchemaValidationError 與欄位路徑）。
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+_SCHEMA_DIR = Path(__file__).resolve().parents[2] / "schemas"
+_KNOWN_SCHEMAS = ("session", "catalog", "stage-guide", "anchored-gesture")
+_cache: dict[str, Draft202012Validator] = {}
+
+
+class SchemaValidationError(Exception):
+    """資料不符 schema；訊息含 schema 名與出錯欄位的 JSON 路徑。"""
+
+
+def _json_path(parts: Any) -> str:
+    out = "$"
+    for p in parts:
+        out += f"[{p}]" if isinstance(p, int) else f".{p}"
+    return out
+
+
+def _validator(schema_name: str) -> Draft202012Validator:
+    if schema_name not in _KNOWN_SCHEMAS:
+        raise SchemaValidationError(
+            f"未知的 schema 名稱 {schema_name!r}；可用：{', '.join(_KNOWN_SCHEMAS)}"
+        )
+    if schema_name not in _cache:
+        schema_file = _SCHEMA_DIR / f"{schema_name}.schema.json"
+        try:
+            schema = json.loads(schema_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SchemaValidationError(f"schema 檔載入失敗 {schema_file}: {exc}") from exc
+        Draft202012Validator.check_schema(schema)
+        _cache[schema_name] = Draft202012Validator(schema)
+    return _cache[schema_name]
+
+
+def validate(obj: Any, schema_name: str) -> Any:
+    """驗證通過回傳 obj 的 deep copy（不可變原則：呼叫端拿到的與原件解耦）。
+
+    失敗 raise SchemaValidationError，訊息含第一個錯的欄位路徑與錯誤總數。
+    """
+    errors = sorted(
+        _validator(schema_name).iter_errors(obj),
+        key=lambda e: (len(list(e.absolute_path)), str(list(e.absolute_path))),
+    )
+    if errors:
+        first = errors[0]
+        raise SchemaValidationError(
+            f"{schema_name}: {_json_path(first.absolute_path)}: {first.message}"
+            f"（共 {len(errors)} 條錯誤）"
+        )
+    return copy.deepcopy(obj)
+
+
+def _main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # Windows 主控台預設 cp950，中文訊息需強制 UTF-8
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="以指定 schema 驗證 JSON 檔")
+    parser.add_argument("--check", required=True, help="要驗證的 JSON 檔路徑")
+    parser.add_argument("--schema", required=True, choices=_KNOWN_SCHEMAS)
+    args = parser.parse_args(argv)
+
+    try:
+        obj = json.loads(Path(args.check).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"SchemaValidationError: 讀取 {args.check} 失敗: {exc}", file=sys.stderr)
+        return 2
+    try:
+        validate(obj, args.schema)
+    except SchemaValidationError as exc:
+        print(f"SchemaValidationError: {exc}", file=sys.stderr)
+        return 2
+    print(f"OK: {args.check} 符合 {args.schema} schema")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

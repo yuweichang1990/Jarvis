@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis:session",
+  "title": "SessionState",
+  "description": "會談狀態（spec/08 §8.1）。持久化在卷宗 .design/session.json，每輪還原。感知層每輪吐出的結構化訊號（phase／axisMaturity／intentCategory）也用本 schema 驗證。註：spec 類圖中 Contradiction 掛在 Axis 下，落地時攤平為頂層陣列、以 axis 欄位標明所屬軸。",
+  "type": "object",
+  "required": ["phase", "axisMaturity", "intentCategory"],
+  "additionalProperties": false,
+  "properties": {
+    "phase": { "$ref": "#/$defs/phase" },
+    "intentCategory": { "$ref": "#/$defs/intentCategory" },
+    "lastUserIntent": {
+      "type": "string",
+      "description": "自由文字，只留作脈絡；路由器不讀它（讀 intentCategory）"
+    },
+    "axisMaturity": {
+      "type": "object",
+      "description": "意圖三軸成熟度，各 0..1，由感知層（LLM）每輪估出",
+      "required": ["problemAndAudience", "userFlow", "businessValue"],
+      "additionalProperties": false,
+      "properties": {
+        "problemAndAudience": { "$ref": "#/$defs/maturity" },
+        "userFlow": { "$ref": "#/$defs/maturity" },
+        "businessValue": { "$ref": "#/$defs/maturity" }
+      }
+    },
+    "dossier": {
+      "type": "string",
+      "description": "卷宗根目錄（相對或絕對路徑）；省略時以 session.json 所在卷宗為準"
+    },
+    "contradictions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/contradiction" }
+    },
+    "cards": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/card" }
+    },
+    "diagrams": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/diagramInstance" }
+    },
+    "challenges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/challenge" }
+    }
+  },
+  "$defs": {
+    "phase": {
+      "description": "Phase（＝路由規則／StageGuide 檔路徑裡的 Stage，一對一）",
+      "enum": ["intent_open", "intent_clarify", "capability_split", "arch_design", "arch_drilldown", "ops"]
+    },
+    "intentCategory": {
+      "description": "使用者此刻想談什麼；由感知層從固定清單判讀，是路由器的輸入",
+      "enum": ["who_or_pain", "user_flow", "business_value", "capability", "structure", "interaction", "data", "lifecycle", "dependency", "ops_concern", "unclear"]
+    },
+    "maturity": { "type": "number", "minimum": 0, "maximum": 1 },
+    "contradiction": {
+      "type": "object",
+      "required": ["description", "resolved"],
+      "additionalProperties": false,
+      "properties": {
+        "description": { "type": "string", "minLength": 1 },
+        "resolved": { "type": "boolean" },
+        "axis": { "enum": ["problemAndAudience", "userFlow", "businessValue"] }
+      }
+    },
+    "card": {
+      "type": "object",
+      "description": "三類卡片；價值卡（type=value）必須誠實標 assumption|validated，絕不腦補預設",
+      "required": ["type", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["intent", "flow", "value"] },
+        "title": { "type": "string", "minLength": 1 },
+        "body": { "type": "string" },
+        "unresolvedFields": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "未問清的欄位，落盤時標「待釐清」"
+        },
+        "status": { "enum": ["assumption", "validated"] }
+      },
+      "if": { "properties": { "type": { "const": "value" } }, "required": ["type"] },
+      "then": { "required": ["status"] }
+    },
+    "diagramInstance": {
+      "type": "object",
+      "required": ["catalogId", "file"],
+      "additionalProperties": false,
+      "properties": {
+        "catalogId": { "type": "string", "minLength": 1 },
+        "file": { "type": "string", "minLength": 1 },
+        "state": {
+          "description": "RenderState（spec 未列舉，實作定為三態）",
+          "enum": ["pending", "rendered", "failed"]
+        }
+      }
+    },
+    "challenge": {
+      "type": "object",
+      "description": "質詰；未回應只記內部欄位（answered=false），不當徽章",
+      "required": ["angle", "severity", "answered"],
+      "additionalProperties": false,
+      "properties": {
+        "angle": { "type": "string", "minLength": 1 },
+        "severity": { "enum": ["low", "medium", "high"] },
+        "answered": { "type": "boolean" }
+      }
+    }
+  }
+}
