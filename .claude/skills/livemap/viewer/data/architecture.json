@@ -1,0 +1,261 @@
+{
+  "project": "hermes-agent",
+  "summary": "一個會用工具的 AI 代理，能從終端機、聊天平台、編輯器等多種入口接話並執行任務。",
+  "nodes": [
+    {
+      "id": "hermes_cli",
+      "label": "hermes_cli（指令總機 / Web UI）",
+      "layer": "entry",
+      "isEntry": true,
+      "entryKind": "cli",
+      "responsibility": "整個 hermes 指令的總機：main.py 把 chat/gateway/setup/cron/acp 等子命令分派出去，還內建一台 FastAPI Web UI 伺服器（web_server.py）讓你用瀏覽器操作；同時放了大量設定精靈、模型選擇、看板等共用邏輯。",
+      "tech": ["fastapi", "uvicorn", "argparse"],
+      "loc": 139704
+    },
+    {
+      "id": "cli",
+      "label": "cli（互動式終端 REPL）",
+      "layer": "entry",
+      "isEntry": true,
+      "entryKind": "cli",
+      "responsibility": "仿 Claude Code 的互動式終端機介面：用 prompt_toolkit 畫出固定輸入框、上色排版、選工具集，讀你打的字交給代理跑，再把回覆漂亮地印出來。",
+      "tech": ["prompt_toolkit"],
+      "loc": 14875
+    },
+    {
+      "id": "run_agent",
+      "label": "run_agent（AIAgent 主體）",
+      "layer": "service",
+      "isEntry": true,
+      "entryKind": "cli",
+      "responsibility": "代理的心臟：定義 AIAgent 這個類別，負責一次對話的整個生命週期——組裝請求、呼叫模型、跑工具、重試與備援切換，所有入口最後都建一個 AIAgent 再呼叫它的 run_conversation。",
+      "tech": ["openai-sdk"],
+      "loc": 5551
+    },
+    {
+      "id": "agent",
+      "label": "agent（對話迴圈核心）",
+      "layer": "service",
+      "isEntry": true,
+      "entryKind": "mcp",
+      "responsibility": "從 run_agent 抽出來的代理內臟：conversation_loop 驅動「模型回話→呼叫工具→把結果塞回去」的迴圈，還管壓縮、記憶、訊息修補、輔助模型、LSP，並能把自己當成 MCP 伺服器對外暴露工具。",
+      "tech": ["openai-sdk", "mcp"],
+      "loc": 76548
+    },
+    {
+      "id": "gateway",
+      "label": "gateway（訊息平台閘道）",
+      "layer": "edge",
+      "isEntry": true,
+      "entryKind": "api",
+      "responsibility": "長駐的訊息閘道守護程序：接 Telegram、Discord、WhatsApp、Weixin、QQ 等平台和 OpenAI 相容 API 的外部訊息，為每個對話建一個 AIAgent（含快取與閒置淘汰）跑完再把回覆送回平台。",
+      "tech": ["aiohttp", "argparse"],
+      "loc": 67255
+    },
+    {
+      "id": "plugins",
+      "label": "plugins（外掛：平台 / 看板 / 供應商）",
+      "layer": "edge",
+      "isEntry": true,
+      "entryKind": "cli",
+      "responsibility": "可插拔的擴充：更多聊天平台轉接器（Feishu、Slack、Matrix、Google Chat、WeCom）、看板儀表板後端 API、以及模型供應商設定檔，都以外掛形式被閘道與代理動態載入。",
+      "tech": ["aiohttp", "fastapi"],
+      "loc": 94923
+    },
+    {
+      "id": "acp_adapter",
+      "label": "acp_adapter（編輯器 ACP 介面）",
+      "layer": "edge",
+      "isEntry": true,
+      "entryKind": "cli",
+      "responsibility": "把 Hermes 包成符合 Agent Client Protocol 的伺服器，讓 Zed 之類的編輯器能直接接這個代理：管理 ACP 連線對應到 AIAgent 實例、處理檔案編輯的事前核准與工具呼叫對映。",
+      "tech": ["acp"],
+      "loc": 5195
+    },
+    {
+      "id": "mcp_serve",
+      "label": "mcp_serve（對話的 MCP 伺服器）",
+      "layer": "entry",
+      "isEntry": true,
+      "entryKind": "mcp",
+      "responsibility": "起一台 stdio MCP 伺服器，把跨平台的對話歷史當成 MCP 工具暴露出去：讓 Claude Code、Cursor 等外部客戶端能列對話、讀訊息、送訊息、等事件、處理核准。",
+      "tech": ["mcp"],
+      "loc": 898
+    },
+    {
+      "id": "model_tools",
+      "label": "model_tools（工具編排層）",
+      "layer": "service",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "工具系統的門面：依啟用的工具集算出要給模型看的工具定義清單，並把模型的工具呼叫派發到對應的處理函式，內含跨執行緒的 async 橋接讓同步代理能跑非同步工具。",
+      "tech": [],
+      "loc": 1232
+    },
+    {
+      "id": "tools",
+      "label": "tools（工具實作集）",
+      "layer": "service",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "所有實際工具的實作與自我註冊：網頁搜尋、終端機、檔案讀寫、瀏覽器自動化、跨平台送訊息、MCP 客戶端、智慧家庭、語音合成等，每個檔啟動時自己向 registry 登記 schema 與處理器。",
+      "tech": ["aiohttp", "mcp"],
+      "loc": 80789
+    },
+    {
+      "id": "toolsets",
+      "label": "toolsets（工具集分組）",
+      "layer": "service",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "把零散的工具依情境組成命名工具集（如 research、full_stack），並可由其他工具集組合而成，供入口指定「這次要開哪些工具」。",
+      "tech": [],
+      "loc": 907
+    },
+    {
+      "id": "providers",
+      "label": "providers（模型供應商設定檔）",
+      "layer": "service",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "模型供應商的登記處：把各家供應商（含別名）的特性設定檔註冊起來，懶載入掃描內建與使用者外掛，使用者外掛可覆蓋內建，讓代理知道怎麼對特定供應商發請求。",
+      "tech": [],
+      "loc": 410
+    },
+    {
+      "id": "cron",
+      "label": "cron（排程自動化）",
+      "layer": "service",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "定時自動化：閘道每 60 秒呼叫一次 tick 檢查到期的排程工作，到期就用代理跑一段預設提示，並用檔案鎖避免多程序重複執行；含自動化藍圖與建議任務。",
+      "tech": [],
+      "loc": 5421
+    },
+    {
+      "id": "hermes_state",
+      "label": "hermes_state（SQLite 狀態庫）",
+      "layer": "data",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "持久化的對話狀態庫：用 SQLite（WAL 並行讀寫 + FTS5 全文搜尋）存每個 session 的後設資料、完整訊息歷史與模型設定，並用 parent_session_id 串接壓縮分裂與分支。",
+      "tech": ["sqlite", "fts5"],
+      "loc": 5018
+    },
+    {
+      "id": "trajectory_compressor",
+      "label": "trajectory_compressor（對話壓縮）",
+      "layer": "service",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "把過長的對話軌跡摘要壓縮：用輔助模型把較早的訊息濃縮成摘要，讓上下文不爆掉，是代理迴圈在接近上下文上限時的安全閥。",
+      "tech": [],
+      "loc": 1580
+    },
+    {
+      "id": "hermes_constants",
+      "label": "hermes_constants（共用常數 / 家目錄）",
+      "layer": "infra",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "全系統共用的常數與路徑解析：最關鍵的是算出 HERMES_HOME 家目錄（含各平台預設值與覆寫），幾乎每個套件都依賴它定位設定與資料。",
+      "tech": [],
+      "loc": 665
+    },
+    {
+      "id": "hermes_logging",
+      "label": "hermes_logging（集中式日誌）",
+      "layer": "infra",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "集中設定日誌：依元件過濾、注入 session 上下文、做檔案輪替，讓 CLI 與長駐閘道的多 session 日誌可追蹤。",
+      "tech": [],
+      "loc": 577
+    },
+    {
+      "id": "utils",
+      "label": "utils（共用工具函式）",
+      "layer": "infra",
+      "isEntry": false,
+      "entryKind": null,
+      "responsibility": "零散但重要的共用小工具：環境變數真假判定、原子化寫檔（JSON/YAML）、代理 URL 正規化等，避免各處重造輪子。",
+      "tech": [],
+      "loc": 452
+    }
+  ],
+  "edges": [
+    { "from": "hermes_cli", "to": "cli", "kind": "calls", "label": "chat 子命令啟動互動 REPL" },
+    { "from": "hermes_cli", "to": "gateway", "kind": "calls", "label": "gateway 子命令啟動訊息閘道" },
+    { "from": "hermes_cli", "to": "acp_adapter", "kind": "calls", "label": "acp 子命令啟動編輯器伺服器" },
+    { "from": "hermes_cli", "to": "agent", "kind": "uses", "label": "共用代理與 LSP 等內部能力" },
+    { "from": "hermes_cli", "to": "tools", "kind": "uses", "label": "查可用工具與需求檢查" },
+    { "from": "hermes_cli", "to": "providers", "kind": "uses", "label": "設定精靈列出模型供應商" },
+    { "from": "hermes_cli", "to": "hermes_state", "kind": "reads", "label": "瀏覽歷史 session" },
+
+    { "from": "cli", "to": "run_agent", "kind": "calls", "label": "建 AIAgent 跑一次對話" },
+    { "from": "cli", "to": "toolsets", "kind": "uses", "label": "依旗標選工具集" },
+    { "from": "cli", "to": "hermes_state", "kind": "reads", "label": "讀取 / 續接 session" },
+
+    { "from": "run_agent", "to": "agent", "kind": "calls", "label": "委派 run_conversation 對話迴圈" },
+    { "from": "run_agent", "to": "providers", "kind": "uses", "label": "依供應商調整請求" },
+    { "from": "run_agent", "to": "toolsets", "kind": "uses", "label": "解析啟用的工具集" },
+    { "from": "run_agent", "to": "hermes_state", "kind": "writes", "label": "把對話狀態寫回 DB" },
+    { "from": "run_agent", "to": "hermes_constants", "kind": "depends", "label": "定位家目錄" },
+
+    { "from": "agent", "to": "model_tools", "kind": "calls", "label": "取工具定義並派發呼叫" },
+    { "from": "agent", "to": "trajectory_compressor", "kind": "calls", "label": "上下文過長時壓縮" },
+    { "from": "agent", "to": "hermes_state", "kind": "writes", "label": "落地訊息歷史" },
+    { "from": "agent", "to": "hermes_logging", "kind": "uses", "label": "寫帶 session 上下文的日誌" },
+    { "from": "agent", "to": "tools", "kind": "uses", "label": "技能來源與工具輔助" },
+
+    { "from": "model_tools", "to": "tools", "kind": "calls", "label": "派發到實際工具處理器" },
+    { "from": "model_tools", "to": "toolsets", "kind": "uses", "label": "把工具集展開成工具清單" },
+
+    { "from": "gateway", "to": "run_agent", "kind": "calls", "label": "每個對話建 AIAgent 並 run_conversation" },
+    { "from": "gateway", "to": "agent", "kind": "uses", "label": "用量統計與非同步工具" },
+    { "from": "gateway", "to": "plugins", "kind": "uses", "label": "動態載入平台外掛轉接器" },
+    { "from": "gateway", "to": "hermes_state", "kind": "writes", "label": "共用 session DB 存對話" },
+    { "from": "gateway", "to": "cron", "kind": "calls", "label": "每 60 秒 tick 排程工作" },
+    { "from": "gateway", "to": "tools", "kind": "uses", "label": "送訊息等工具回平台" },
+
+    { "from": "plugins", "to": "agent", "kind": "uses", "label": "外掛呼叫代理能力" },
+    { "from": "plugins", "to": "providers", "kind": "uses", "label": "供應商外掛註冊設定檔" },
+    { "from": "plugins", "to": "hermes_cli", "kind": "depends", "label": "共用設定與看板邏輯" },
+
+    { "from": "acp_adapter", "to": "agent", "kind": "calls", "label": "ACP session 對應到 AIAgent" },
+    { "from": "acp_adapter", "to": "run_agent", "kind": "calls", "label": "建立並驅動代理執行" },
+    { "from": "acp_adapter", "to": "tools", "kind": "uses", "label": "工具呼叫對映為 ACP 內容" },
+
+    { "from": "mcp_serve", "to": "hermes_state", "kind": "reads", "label": "讀對話歷史暴露為 MCP 工具" },
+    { "from": "mcp_serve", "to": "tools", "kind": "uses", "label": "重用送訊息等工具" },
+
+    { "from": "cron", "to": "agent", "kind": "calls", "label": "到期工作用代理執行提示" },
+    { "from": "cron", "to": "hermes_time", "kind": "uses", "label": "判斷工作是否到期" },
+
+    { "from": "providers", "to": "hermes_cli", "kind": "depends", "label": "讀取供應商設定" },
+    { "from": "agent", "to": "hermes_constants", "kind": "depends", "label": "定位家目錄與設定" },
+    { "from": "tools", "to": "hermes_constants", "kind": "depends", "label": "解析路徑常數" },
+    { "from": "gateway", "to": "utils", "kind": "uses", "label": "原子寫檔與代理 URL 正規化" }
+  ],
+  "flows": [
+    {
+      "id": "cli-run",
+      "name": "終端機跑一次代理",
+      "steps": ["cli", "run_agent", "agent", "model_tools", "tools", "hermes_state"],
+      "note": "白話：你在終端機打字 → 建一個 AIAgent → 跑對話迴圈 → 模型決定要用哪個工具 → 真正執行工具 → 把訊息與狀態寫回 SQLite。"
+    },
+    {
+      "id": "gateway-msg",
+      "name": "聊天平台收到一則訊息",
+      "steps": ["plugins", "gateway", "run_agent", "agent", "model_tools", "hermes_state"],
+      "note": "白話：某個平台（如 Telegram）來訊 → 平台外掛轉接給閘道 → 閘道為這個對話建 AIAgent → 跑迴圈與工具 → 狀態落地後把回覆送回平台。"
+    },
+    {
+      "id": "mcp-tool",
+      "name": "外部 MCP 客戶端呼叫工具",
+      "steps": ["mcp_serve", "hermes_state", "tools"],
+      "note": "白話：Claude Code 之類的客戶端透過 MCP 連進來 → mcp_serve 從狀態庫讀對話歷史 → 用內建工具完成列訊息／送訊息等動作。"
+    }
+  ],
+  "notes": "這份是自動語意推測，可能有誤；以結構掃描的依賴事實為基礎，加上實際讀過入口檔（hermes_cli/main.py、cli.py、run_agent.py、gateway/run.py、acp_adapter/server.py、mcp_serve.py）與核心套件（agent/conversation_loop.py、model_tools.py、toolsets.py、providers、hermes_state.py、cron/scheduler.py）後的理解。apps / ui-tui / web / website 等前端與測試套件因屬展示層或非執行路徑，未納入此後端架構模型。"
+}

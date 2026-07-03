@@ -1,0 +1,822 @@
+{
+  "package": "gateway",
+  "summary": "這是 Hermes 助理對外的「總機」：它把 Telegram、WhatsApp、QQ、Signal、元宝、OpenAI 相容 API 等各種聊天平台的訊息收進來，交給 AI 代理人處理，再把回覆串流送回原本的對話。",
+  "groups": [
+    {
+      "id": "runtime",
+      "name": "閘道主程序",
+      "role": "core"
+    },
+    {
+      "id": "transport",
+      "name": "訊息收送骨幹",
+      "role": "core"
+    },
+    {
+      "id": "adapters",
+      "name": "平台轉接器",
+      "role": "io"
+    },
+    {
+      "id": "relay",
+      "name": "中繼連接",
+      "role": "io"
+    },
+    {
+      "id": "session",
+      "name": "會話與授權",
+      "role": "domain"
+    },
+    {
+      "id": "config",
+      "name": "設定與註冊",
+      "role": "config"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "gateway/run.py",
+      "label": "run.py",
+      "group": "runtime",
+      "responsibility": "整個閘道的總指揮與啟動入口。負責拉起所有平台轉接器、管理每個對話的 AI 代理人快取、把收到的訊息分派去處理，並掌控啟動與關閉的生命週期。",
+      "loc": 17631,
+      "defs": [
+        "GatewayRunner",
+        "start_gateway"
+      ]
+    },
+    {
+      "id": "gateway/slash_commands.py",
+      "label": "slash_commands.py",
+      "group": "runtime",
+      "responsibility": "處理使用者在對話裡打的斜線指令（如 /model、/reset、/usage、/compress）。從 run.py 拆出來的混入類別（mixin），讓主程序保持精簡。",
+      "loc": 3915,
+      "defs": [
+        "GatewaySlashCommandsMixin"
+      ]
+    },
+    {
+      "id": "gateway/authz_mixin.py",
+      "label": "authz_mixin.py",
+      "group": "runtime",
+      "responsibility": "判斷誰可以跟這個助理講話。檢查每個進來的訊息是否被授權、各平台的私訊政策，以及未授權私訊的處理方式。",
+      "loc": 537,
+      "defs": [
+        "GatewayAuthorizationMixin"
+      ]
+    },
+    {
+      "id": "gateway/kanban_watchers.py",
+      "label": "kanban_watchers.py",
+      "group": "runtime",
+      "responsibility": "背景監看看板（kanban）任務板，遞送通知與產出物，並驅動多代理人派工。用單例鎖確保整台機器只有一個派工者在跑。",
+      "loc": 1147,
+      "defs": [
+        "GatewayKanbanWatchersMixin"
+      ]
+    },
+    {
+      "id": "gateway/stream_consumer.py",
+      "label": "stream_consumer.py",
+      "group": "runtime",
+      "responsibility": "把 AI 代理人一塊一塊吐出的回覆文字，邊收邊以「編輯同一則訊息」的方式漸進式呈現在聊天平台上，達成打字機般的串流效果。",
+      "loc": 1604,
+      "defs": [
+        "GatewayStreamConsumer",
+        "StreamConsumerConfig"
+      ]
+    },
+    {
+      "id": "gateway/status.py",
+      "label": "status.py",
+      "group": "runtime",
+      "responsibility": "用 PID 檔與檔案鎖判斷閘道是否正在執行、寫入執行期狀態、做跨程序的互斥鎖（Windows/POSIX 皆支援），避免重複啟動。",
+      "loc": 1166,
+      "defs": [
+        "acquire_gateway_runtime_lock",
+        "write_runtime_status",
+        "get_running_pid"
+      ]
+    },
+    {
+      "id": "gateway/shutdown_forensics.py",
+      "label": "shutdown_forensics.py",
+      "group": "runtime",
+      "responsibility": "當閘道收到關閉訊號（SIGTERM/SIGINT）時，快速、不阻塞地拍下「是誰殺了我」的現場快照並記錄，方便事後追查「閘道一直死掉」的問題。",
+      "loc": 463,
+      "defs": [
+        "snapshot_shutdown_context",
+        "spawn_async_diagnostic"
+      ]
+    },
+    {
+      "id": "gateway/memory_monitor.py",
+      "label": "memory_monitor.py",
+      "group": "runtime",
+      "responsibility": "週期性記錄這個長壽程序的記憶體用量（RSS），讓維護者能在日誌裡看出緩慢的記憶體洩漏趨勢。",
+      "loc": 231,
+      "defs": [
+        "start_memory_monitoring",
+        "stop_memory_monitoring"
+      ]
+    },
+    {
+      "id": "gateway/hooks.py",
+      "label": "hooks.py",
+      "group": "runtime",
+      "responsibility": "輕量的事件掛勾系統，在啟動、會話開始/結束、代理人處理等關鍵時點觸發使用者自訂的處理器。掛勾出錯只記錄、絕不擋住主流程。",
+      "loc": 228,
+      "defs": [
+        "HookRegistry"
+      ]
+    },
+    {
+      "id": "gateway/platforms/base.py",
+      "label": "base.py",
+      "group": "transport",
+      "responsibility": "所有平台轉接器的共同抽象基底。定義訊息事件（MessageEvent）、訊息型別、送出結果、媒體快取等標準介面，讓各平台只要實作必要方法即可接上閘道。",
+      "loc": 4937,
+      "defs": [
+        "BasePlatformAdapter",
+        "MessageEvent",
+        "MessageType",
+        "SendResult",
+        "EphemeralReply"
+      ]
+    },
+    {
+      "id": "gateway/delivery.py",
+      "label": "delivery.py",
+      "group": "transport",
+      "responsibility": "決定一則回覆要送去哪裡：明確指定的目標、平台主頻道、回到訊息來源、或存成本地檔案。處理排程任務與代理人回應的遞送路由。",
+      "loc": 434,
+      "defs": [
+        "DeliveryRouter"
+      ]
+    },
+    {
+      "id": "gateway/platforms/helpers.py",
+      "label": "helpers.py",
+      "group": "transport",
+      "responsibility": "各平台轉接器共用的小工具：訊息去重、文字批次聚合、Markdown 去格式、討論串參與追蹤、電話號碼遮罩，避免在多個轉接器裡重複貼同樣的程式碼。",
+      "loc": 279,
+      "defs": [
+        "MessageDeduplicator",
+        "TextBatchAggregator",
+        "ThreadParticipationTracker",
+        "strip_markdown",
+        "redact_phone"
+      ]
+    },
+    {
+      "id": "gateway/platforms/api_server.py",
+      "label": "api_server.py",
+      "group": "adapters",
+      "responsibility": "對外開一個 OpenAI 相容的 HTTP 伺服器，讓 Open WebUI、LobeChat 等前端能像呼叫 OpenAI 一樣連到 Hermes，提供聊天補全、會話管理、執行（run）與串流事件等端點。",
+      "loc": 4407,
+      "defs": [
+        "APIServerAdapter",
+        "check_api_server_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/yuanbao.py",
+      "label": "yuanbao.py",
+      "group": "adapters",
+      "responsibility": "騰訊元宝平台的轉接器。透過 WebSocket 連線、做 AUTH_BIND 驗證與心跳，收送訊息，並串接元宝的媒體、protobuf 編碼與貼圖模組。",
+      "loc": 5359,
+      "defs": [
+        "YuanbaoAdapter",
+        "InboundPipeline"
+      ]
+    },
+    {
+      "id": "gateway/platforms/yuanbao_proto.py",
+      "label": "yuanbao_proto.py",
+      "group": "adapters",
+      "responsibility": "元宝 WebSocket 協議的純 Python 編解碼器。手寫 varint / protobuf wire-format，不依賴第三方 protobuf 函式庫，負責 ConnMsg 與業務訊息的封解包。",
+      "loc": 1419,
+      "defs": [
+        "_encode_message",
+        "_parse_fields",
+        "next_seq_no"
+      ]
+    },
+    {
+      "id": "gateway/platforms/yuanbao_media.py",
+      "label": "yuanbao_media.py",
+      "group": "adapters",
+      "responsibility": "元宝平台的媒體處理：用 COS 臨時憑證上傳檔案、下載 URL、建構 TIM 圖片/檔案訊息體，並猜測 MIME 與解析圖片尺寸。",
+      "loc": 646,
+      "defs": [
+        "upload_to_cos",
+        "build_image_msg_body",
+        "guess_mime_type"
+      ]
+    },
+    {
+      "id": "gateway/platforms/yuanbao_sticker.py",
+      "label": "yuanbao_sticker.py",
+      "group": "adapters",
+      "responsibility": "元宝貼圖（TIMFaceElem）支援。依名稱或隨機挑選貼圖、做文字模糊比對找最接近的貼圖，建構貼圖訊息體。",
+      "loc": 559,
+      "defs": [
+        "get_sticker_by_name",
+        "get_random_sticker",
+        "build_sticker_msg_body"
+      ]
+    },
+    {
+      "id": "gateway/platforms/weixin.py",
+      "label": "weixin.py",
+      "group": "adapters",
+      "responsibility": "微信平台轉接器。處理 AES-128-ECB 加解密、SSL 連線、訊息收送與去重，把微信訊息接進閘道。",
+      "loc": 2359,
+      "defs": [
+        "WeixinAdapter",
+        "check_weixin_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/signal.py",
+      "label": "signal.py",
+      "group": "adapters",
+      "responsibility": "Signal 即時通訊轉接器。連到 signal-cli daemon，用 SSE 收訊息、用 JSON-RPC 送訊息與附件，處理語音轉碼與提及（mention）渲染。",
+      "loc": 1702,
+      "defs": [
+        "SignalAdapter",
+        "check_signal_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/signal_rate_limit.py",
+      "label": "signal_rate_limit.py",
+      "group": "adapters",
+      "responsibility": "Signal 附件送出的速率限制排程器。用 token-bucket 模擬伺服器端的限流，序列化並公平排隊多個會話共用同一個 signal-cli 的附件送出。",
+      "loc": 370,
+      "defs": [
+        "SignalAttachmentScheduler",
+        "get_scheduler",
+        "SignalRateLimitError"
+      ]
+    },
+    {
+      "id": "gateway/platforms/whatsapp_cloud.py",
+      "label": "whatsapp_cloud.py",
+      "group": "adapters",
+      "responsibility": "官方 WhatsApp Cloud API 轉接器。透過 Graph API 收送訊息與媒體，行為層共用 whatsapp_common 的提及偵測與群組門檻邏輯。",
+      "loc": 1957,
+      "defs": [
+        "WhatsAppCloudAdapter",
+        "check_whatsapp_cloud_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/whatsapp_common.py",
+      "label": "whatsapp_common.py",
+      "group": "adapters",
+      "responsibility": "WhatsApp 兩種轉接器（Baileys 橋接與官方 Cloud API）共用的行為層混入類別：允許清單門檻、提及偵測、引用回覆判斷、Markdown 轉換與分段預算。",
+      "loc": 421,
+      "defs": [
+        "WhatsAppBehaviorMixin",
+        "resolve_whatsapp_bridge_dir"
+      ]
+    },
+    {
+      "id": "gateway/platforms/bluebubbles.py",
+      "label": "bluebubbles.py",
+      "group": "adapters",
+      "responsibility": "BlueBubbles（iMessage 橋接）轉接器。連到 BlueBubbles 伺服器收送 iMessage，處理媒體快取與 URL 正規化。",
+      "loc": 1039,
+      "defs": [
+        "BlueBubblesAdapter",
+        "check_bluebubbles_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/webhook.py",
+      "label": "webhook.py",
+      "group": "adapters",
+      "responsibility": "通用 webhook 轉接器。跑一個 HTTP 伺服器接收 GitHub、JIRA、Stripe 等外部服務的 POST，驗證 HMAC 簽章，把載荷轉成代理人提示，再把回應路由回去。",
+      "loc": 1023,
+      "defs": [
+        "WebhookAdapter",
+        "check_webhook_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/msgraph_webhook.py",
+      "label": "msgraph_webhook.py",
+      "group": "adapters",
+      "responsibility": "Microsoft Graph 變更通知的 webhook 轉接器，接收 MS Graph 推送的變更事件並驗證簽章後送入閘道。",
+      "loc": 422,
+      "defs": [
+        "MSGraphWebhookAdapter",
+        "check_msgraph_webhook_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/qqbot/adapter.py",
+      "label": "adapter.py",
+      "group": "adapters",
+      "responsibility": "官方 QQ Bot API v2 轉接器。用 WebSocket 收事件、REST API 送訊息與上傳媒體，並整合分塊上傳與互動按鍵鍵盤。",
+      "loc": 3197,
+      "defs": [
+        "QQAdapter",
+        "check_qq_requirements"
+      ]
+    },
+    {
+      "id": "gateway/platforms/qqbot/chunked_upload.py",
+      "label": "chunked_upload.py",
+      "group": "adapters",
+      "responsibility": "QQ Bot 的分塊上傳流程。對 10MB~100MB 的檔案走「準備→分塊 PUT 到 COS→完成」三步驟上傳，回傳 RichMedia 訊息所需的檔案 token。",
+      "loc": 603,
+      "defs": [
+        "ChunkedUploader",
+        "UploadFileTooLargeError",
+        "UploadDailyLimitExceededError"
+      ]
+    },
+    {
+      "id": "gateway/platforms/qqbot/keyboards.py",
+      "label": "keyboards.py",
+      "group": "adapters",
+      "responsibility": "QQ Bot 的內嵌按鍵鍵盤。建構工具核可（✅一次/⭐永遠/❌拒絕）與更新確認鍵盤，解析使用者點擊按鈕回傳的互動事件。",
+      "loc": 474,
+      "defs": [
+        "build_approval_keyboard",
+        "parse_approval_button_data",
+        "build_update_prompt_keyboard"
+      ]
+    },
+    {
+      "id": "gateway/platforms/qqbot/onboard.py",
+      "label": "onboard.py",
+      "group": "adapters",
+      "responsibility": "QQ Bot 掃碼設定（QR code onboard）。呼叫 q.qq.com 的綁定 API 產生 QR 並輪詢掃描結果，成功後本地解密取得 app_id、client_secret 完成設定。",
+      "loc": 221,
+      "defs": [
+        "qr_register",
+        "build_connect_url",
+        "BindStatus"
+      ]
+    },
+    {
+      "id": "gateway/relay/__init__.py",
+      "label": "__init__.py",
+      "group": "relay",
+      "responsibility": "中繼（relay/connector）支援套件的入口。當設定了 relay URL 時註冊一個通用中繼轉接器，處理連線驗證、端點解析與自我供裝（self-provision）。實驗性功能。",
+      "loc": 376,
+      "defs": [
+        "relay_url",
+        "register_relay_adapter",
+        "self_provision_relay"
+      ]
+    },
+    {
+      "id": "gateway/relay/adapter.py",
+      "label": "adapter.py",
+      "group": "relay",
+      "responsibility": "通用中繼轉接器。一個被 connector 在握手時告知「我正在代表哪個平台」的轉接器，把實際的平台特定收送 I/O 委派給注入的傳輸層，閘道本身不需要平台專屬程式碼。實驗性。",
+      "loc": 223,
+      "defs": [
+        "RelayAdapter"
+      ]
+    },
+    {
+      "id": "gateway/relay/ws_transport.py",
+      "label": "ws_transport.py",
+      "group": "relay",
+      "responsibility": "正式版 WebSocket 中繼傳輸層。閘道主動撥向 connector 的中繼端點，以換行分隔的 JSON 框架協議交換 hello / inbound / outbound / interrupt 等訊息。",
+      "loc": 328,
+      "defs": [
+        "WebSocketRelayTransport"
+      ]
+    },
+    {
+      "id": "gateway/session.py",
+      "label": "session.py",
+      "group": "session",
+      "responsibility": "會話管理核心。追蹤訊息來源（SessionSource）、把對話持久化到磁碟、評估何時該重置會話、並把上下文注入系統提示，讓代理人知道自己在跟誰、在哪裡對話。",
+      "loc": 1502,
+      "defs": [
+        "SessionSource",
+        "SessionStore",
+        "SessionContext",
+        "build_session_key",
+        "build_session_context"
+      ]
+    },
+    {
+      "id": "gateway/session_context.py",
+      "label": "session_context.py",
+      "group": "session",
+      "responsibility": "用 contextvars 提供每個 asyncio 任務各自獨立的會話狀態，取代會被並行訊息互相覆蓋的 os.environ 全域變數，避免回覆送錯討論串。",
+      "loc": 203,
+      "defs": [
+        "set_session_vars",
+        "clear_session_vars",
+        "get_session_env"
+      ]
+    },
+    {
+      "id": "gateway/slash_access.py",
+      "label": "slash_access.py",
+      "group": "session",
+      "responsibility": "每個平台的斜線指令存取控制。在「誰能跟閘道講話」之上再加一層「誰能跑哪些指令」：admin 名單拿到全部指令，一般使用者只能跑被允許的指令清單。",
+      "loc": 230,
+      "defs": [
+        "policy_for_source",
+        "policy_from_extra"
+      ]
+    },
+    {
+      "id": "gateway/pairing.py",
+      "label": "pairing.py",
+      "group": "session",
+      "responsibility": "DM 配對系統。用一次性配對碼取代靜態使用者 ID 允許清單：陌生使用者拿到配對碼，由機主在 CLI 核准，內含速率限制、過期、鎖定等安全機制。",
+      "loc": 451,
+      "defs": [
+        "PairingStore"
+      ]
+    },
+    {
+      "id": "gateway/config.py",
+      "label": "config.py",
+      "group": "config",
+      "responsibility": "閘道設定的載入與驗證中樞。定義平台列舉、各平台設定、主頻道、會話重置政策、串流參數等，所有模組都從這裡讀取型別安全的設定值。",
+      "loc": 2047,
+      "defs": [
+        "GatewayConfig",
+        "Platform",
+        "PlatformConfig",
+        "HomeChannel",
+        "StreamingConfig",
+        "load_gateway_config"
+      ]
+    },
+    {
+      "id": "gateway/platform_registry.py",
+      "label": "platform_registry.py",
+      "group": "config",
+      "responsibility": "平台轉接器註冊表。讓內建與外掛轉接器自我註冊，閘道就能在不用寫死 if/elif 的情況下發現並實例化它們，是擴充新平台的接點。",
+      "loc": 261,
+      "defs": [
+        "PlatformRegistry",
+        "PlatformEntry"
+      ]
+    },
+    {
+      "id": "gateway/display_config.py",
+      "label": "display_config.py",
+      "group": "config",
+      "responsibility": "每個平台的顯示與詳盡度設定解析器。以「每平台覆寫→全域設定→內建預設」的順序，回傳例如串流、工具進度等顯示設定。",
+      "loc": 251,
+      "defs": [
+        "resolve_display_setting"
+      ]
+    },
+    {
+      "id": "gateway/channel_directory.py",
+      "label": "channel_directory.py",
+      "group": "config",
+      "responsibility": "可達頻道/聯絡人的快取目錄。閘道啟動時建立、定時刷新並存成 JSON，讓 send_message 工具能列出頻道並把好記的名稱解析成數字 ID。",
+      "loc": 420,
+      "defs": [
+        "build_channel_directory"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/config.py",
+      "kind": "uses",
+      "label": "讀取設定",
+      "description": "閘道主程序載入並讀取整份閘道設定，決定要連哪些平台、主頻道與串流參數。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/session.py",
+      "kind": "uses",
+      "label": "管理會話",
+      "description": "主程序用 session 模組建立會話金鑰、查找與儲存每個對話的會話脈絡。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/delivery.py",
+      "kind": "uses",
+      "label": "遞送回覆",
+      "description": "主程序用 DeliveryRouter 把代理人的回應路由到正確的目標平台或本地檔案。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/stream_consumer.py",
+      "kind": "uses",
+      "label": "串流輸出",
+      "description": "主程序建立串流消費者，把代理人逐塊吐出的文字漸進式呈現到聊天平台。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/authz_mixin.py",
+      "kind": "depends",
+      "label": "繼承授權",
+      "description": "GatewayRunner 繼承授權混入類別，取得判斷使用者是否被允許對話的方法。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/slash_commands.py",
+      "kind": "depends",
+      "label": "繼承指令",
+      "description": "GatewayRunner 繼承斜線指令混入類別，取得 /model、/reset 等所有指令處理器。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/kanban_watchers.py",
+      "kind": "depends",
+      "label": "繼承看板",
+      "description": "GatewayRunner 繼承看板監看混入類別，取得背景派工與通知遞送的能力。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/platforms/base.py",
+      "kind": "uses",
+      "label": "使用轉接基底",
+      "description": "主程序透過 BasePlatformAdapter 介面與訊息事件型別，統一地操作各種平台轉接器。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/platform_registry.py",
+      "kind": "uses",
+      "label": "查詢註冊表",
+      "description": "主程序向平台註冊表查找並實例化內建與外掛的平台轉接器。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/status.py",
+      "kind": "uses",
+      "label": "取得執行鎖",
+      "description": "主程序用 status 取得執行期互斥鎖、寫入狀態並偵測是否已有閘道在跑，避免重複啟動。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/shutdown_forensics.py",
+      "kind": "calls",
+      "label": "關閉拍快照",
+      "description": "收到關閉訊號時，主程序呼叫 shutdown_forensics 拍下現場快照記錄是誰觸發了關閉。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/hooks.py",
+      "kind": "uses",
+      "label": "觸發掛勾",
+      "description": "主程序用 HookRegistry 在啟動、會話與代理人各生命週期時點觸發使用者自訂掛勾。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/pairing.py",
+      "kind": "uses",
+      "label": "配對授權",
+      "description": "主程序用 PairingStore 對陌生使用者發放一次性配對碼並驗證核准。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/channel_directory.py",
+      "kind": "calls",
+      "label": "建頻道目錄",
+      "description": "主程序呼叫建構頻道目錄，把可達的頻道/聯絡人快取下來供工具查找。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/session_context.py",
+      "kind": "uses",
+      "label": "設定會話脈絡",
+      "description": "主程序在處理每則訊息時設定/清除任務本地的會話脈絡變數，避免並行訊息互相覆蓋。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/slash_access.py",
+      "kind": "calls",
+      "label": "檢查指令權限",
+      "description": "主程序在派發斜線指令前呼叫 policy_for_source，判斷該使用者可跑哪些指令。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/relay/__init__.py",
+      "kind": "uses",
+      "label": "註冊中繼",
+      "description": "當設定了中繼 URL 時，主程序註冊中繼轉接器並自我供裝連到 connector。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/platforms/api_server.py",
+      "kind": "uses",
+      "label": "掛載 API 伺服器",
+      "description": "主程序實例化 OpenAI 相容 API 伺服器轉接器，對外提供 HTTP 聊天端點。"
+    },
+    {
+      "from": "gateway/run.py",
+      "to": "gateway/platforms/yuanbao.py",
+      "kind": "uses",
+      "label": "掛載元宝",
+      "description": "主程序在元宝平台啟用時實例化 YuanbaoAdapter 連上元宝 WebSocket。"
+    },
+    {
+      "from": "gateway/platforms/api_server.py",
+      "to": "gateway/run.py",
+      "kind": "calls",
+      "label": "回呼主程序",
+      "description": "API 伺服器轉接器反過來呼叫主程序的 GatewayRunner 與設定/模型解析函式來實際跑代理人。"
+    },
+    {
+      "from": "gateway/platforms/api_server.py",
+      "to": "gateway/session_context.py",
+      "kind": "uses",
+      "label": "設定會話脈絡",
+      "description": "API 伺服器處理每個請求時設定任務本地的會話脈絡變數，讓並行請求互不干擾。"
+    },
+    {
+      "from": "gateway/slash_commands.py",
+      "to": "gateway/run.py",
+      "kind": "calls",
+      "label": "回呼主程序",
+      "description": "斜線指令處理器在執行時延後呼叫主程序裡的設定載入、模型解析等共用函式（延遲匯入避免循環依賴）。"
+    },
+    {
+      "from": "gateway/slash_commands.py",
+      "to": "gateway/session.py",
+      "kind": "uses",
+      "label": "操作會話",
+      "description": "指令處理器用 session 建構會話金鑰與來源，處理像 /reset 這類牽涉會話狀態的指令。"
+    },
+    {
+      "from": "gateway/slash_commands.py",
+      "to": "gateway/slash_access.py",
+      "kind": "calls",
+      "label": "檢查指令權限",
+      "description": "指令處理器呼叫 policy_for_source 確認使用者有權執行該斜線指令。"
+    },
+    {
+      "from": "gateway/platforms/base.py",
+      "to": "gateway/config.py",
+      "kind": "uses",
+      "label": "讀平台設定",
+      "description": "轉接基底讀取 Platform 列舉與 PlatformConfig，了解自己代表哪個平台及其設定。"
+    },
+    {
+      "from": "gateway/platforms/base.py",
+      "to": "gateway/session.py",
+      "kind": "uses",
+      "label": "建會話金鑰",
+      "description": "轉接基底用 session 的來源型別與 build_session_key，把進來的訊息對應到正確的會話。"
+    },
+    {
+      "from": "gateway/platforms/base.py",
+      "to": "gateway/status.py",
+      "kind": "uses",
+      "label": "寫範圍鎖",
+      "description": "轉接基底用 status 取得/釋放範圍鎖並寫入執行期狀態。"
+    },
+    {
+      "from": "gateway/stream_consumer.py",
+      "to": "gateway/platforms/base.py",
+      "kind": "uses",
+      "label": "驅動編輯送出",
+      "description": "串流消費者透過 BasePlatformAdapter 介面，把緩衝後的文字以編輯訊息的方式送到平台。"
+    },
+    {
+      "from": "gateway/stream_consumer.py",
+      "to": "gateway/config.py",
+      "kind": "reads",
+      "label": "讀串流參數",
+      "description": "串流消費者讀取設定裡的編輯間隔、緩衝門檻與游標等串流預設值。"
+    },
+    {
+      "from": "gateway/session.py",
+      "to": "gateway/config.py",
+      "kind": "uses",
+      "label": "讀會話政策",
+      "description": "session 讀取設定裡的平台、主頻道與會話重置政策來決定何時開新會話。"
+    },
+    {
+      "from": "gateway/session.py",
+      "to": "gateway/platform_registry.py",
+      "kind": "uses",
+      "label": "查平台中繼資料",
+      "description": "session 向平台註冊表查詢平台中繼資料以正確命名與分類會話。"
+    },
+    {
+      "from": "gateway/delivery.py",
+      "to": "gateway/config.py",
+      "kind": "uses",
+      "label": "解析遞送目標",
+      "description": "DeliveryRouter 讀取設定判斷主頻道與平台，決定回覆要送到哪裡。"
+    },
+    {
+      "from": "gateway/delivery.py",
+      "to": "gateway/session.py",
+      "kind": "uses",
+      "label": "依來源遞送",
+      "description": "DeliveryRouter 用 SessionSource 把回應送回訊息原本的來源對話。"
+    },
+    {
+      "from": "gateway/authz_mixin.py",
+      "to": "gateway/platform_registry.py",
+      "kind": "uses",
+      "label": "查存取政策",
+      "description": "授權混入向平台註冊表查詢各轉接器是否自行於入口處把關存取政策。"
+    },
+    {
+      "from": "gateway/kanban_watchers.py",
+      "to": "gateway/status.py",
+      "kind": "uses",
+      "label": "取單例鎖",
+      "description": "看板監看用 status 的檔案鎖確保整台機器只有一個看板派工者在跑，避免重複派工。"
+    },
+    {
+      "from": "gateway/config.py",
+      "to": "gateway/platform_registry.py",
+      "kind": "uses",
+      "label": "列已連平台",
+      "description": "設定模組用平台註冊表來列出已連線的平台與它們的連線狀態。"
+    },
+    {
+      "from": "gateway/channel_directory.py",
+      "to": "gateway/platform_registry.py",
+      "kind": "uses",
+      "label": "走訪各平台",
+      "description": "建構頻道目錄時走訪註冊表裡的各平台來收集可達的頻道與聯絡人。"
+    },
+    {
+      "from": "gateway/platforms/yuanbao.py",
+      "to": "gateway/platforms/yuanbao_proto.py",
+      "kind": "uses",
+      "label": "協議編解碼",
+      "description": "元宝轉接器用 yuanbao_proto 對 WebSocket 上的 protobuf 訊息做編碼與解析。"
+    },
+    {
+      "from": "gateway/platforms/yuanbao.py",
+      "to": "gateway/platforms/yuanbao_media.py",
+      "kind": "uses",
+      "label": "處理媒體",
+      "description": "元宝轉接器用 yuanbao_media 上傳檔案到 COS、下載與建構圖片/檔案訊息體。"
+    },
+    {
+      "from": "gateway/platforms/yuanbao.py",
+      "to": "gateway/platforms/yuanbao_sticker.py",
+      "kind": "uses",
+      "label": "送貼圖",
+      "description": "元宝轉接器用 yuanbao_sticker 依名稱或隨機挑選貼圖並建構貼圖訊息體。"
+    },
+    {
+      "from": "gateway/platforms/yuanbao.py",
+      "to": "gateway/platforms/helpers.py",
+      "kind": "uses",
+      "label": "訊息去重",
+      "description": "元宝轉接器用共用的 MessageDeduplicator 過濾重複收到的訊息。"
+    },
+    {
+      "from": "gateway/platforms/qqbot/adapter.py",
+      "to": "gateway/platforms/qqbot/chunked_upload.py",
+      "kind": "uses",
+      "label": "分塊上傳",
+      "description": "QQ 轉接器用 ChunkedUploader 對大檔走三步驟分塊上傳到 COS。"
+    },
+    {
+      "from": "gateway/platforms/qqbot/adapter.py",
+      "to": "gateway/platforms/qqbot/keyboards.py",
+      "kind": "uses",
+      "label": "互動按鍵",
+      "description": "QQ 轉接器用 keyboards 建構核可/更新確認的內嵌按鍵並解析使用者點擊的互動事件。"
+    },
+    {
+      "from": "gateway/platforms/signal.py",
+      "to": "gateway/platforms/signal_rate_limit.py",
+      "kind": "uses",
+      "label": "附件限流",
+      "description": "Signal 轉接器送附件前用速率限制排程器取得配額，遇到 429 再回饋伺服器的等待提示。"
+    },
+    {
+      "from": "gateway/platforms/whatsapp_cloud.py",
+      "to": "gateway/platforms/whatsapp_common.py",
+      "kind": "depends",
+      "label": "共用行為層",
+      "description": "WhatsApp Cloud 轉接器混入 WhatsAppBehaviorMixin，共用提及偵測、群組門檻與 Markdown 轉換等行為。"
+    },
+    {
+      "from": "gateway/relay/__init__.py",
+      "to": "gateway/relay/adapter.py",
+      "kind": "uses",
+      "label": "註冊中繼轉接",
+      "description": "中繼套件入口註冊 RelayAdapter，作為被 connector 代表各平台的通用轉接器。"
+    },
+    {
+      "from": "gateway/relay/__init__.py",
+      "to": "gateway/relay/ws_transport.py",
+      "kind": "uses",
+      "label": "建立傳輸",
+      "description": "中繼套件入口建立 WebSocketRelayTransport，撥向 connector 的中繼端點交換訊息框架。"
+    }
+  ]
+}

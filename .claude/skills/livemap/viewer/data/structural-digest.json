@@ -1,0 +1,3114 @@
+{
+ "project": {
+  "name": "hermes-agent",
+  "root": "C:\\Users\\ywcha\\Desktop\\hermes-agent",
+  "fileCount": 3452,
+  "parsedFiles": 3452,
+  "parseFailFiles": 0,
+  "elapsedSec": 12.84
+ },
+ "entryPoints": [
+  {
+   "module": "hermes_cli",
+   "file": "hermes_cli/main.py",
+   "signals": [
+    "name:main",
+    "__main__guard",
+    "def main()",
+    "framework:web(fastapi)",
+    "framework:web(uvicorn)",
+    "framework:cli(argparse)"
+   ],
+   "doc": ""
+  },
+  {
+   "module": "gateway",
+   "file": "gateway/run.py",
+   "signals": [
+    "name:runner",
+    "__main__guard",
+    "def main()",
+    "framework:web(aiohttp)",
+    "framework:cli(argparse)"
+   ],
+   "doc": "Gateway runner - entry point for messaging platform integrations."
+  },
+  {
+   "module": "cli",
+   "file": "cli.py",
+   "signals": [
+    "name:cli",
+    "__main__guard",
+    "def main()"
+   ],
+   "doc": ""
+  },
+  {
+   "module": "agent",
+   "file": "agent/transports/hermes_tools_mcp_server.py",
+   "signals": [
+    "__main__guard",
+    "def main()",
+    "framework:mcp(mcp)"
+   ],
+   "doc": "Hermes-tools-as-MCP server for the codex_app_server runtime."
+  },
+  {
+   "module": "plugins",
+   "file": "plugins/google_meet/cli.py",
+   "signals": [
+    "name:cli",
+    "__main__guard",
+    "framework:cli(argparse)"
+   ],
+   "doc": "CLI commands for the google_meet plugin."
+  },
+  {
+   "module": "tests",
+   "file": "tests/stress/test_atypical_scenarios.py",
+   "signals": [
+    "__main__guard",
+    "def main()",
+    "framework:web(fastapi)"
+   ],
+   "doc": "Atypical user scenarios and configurations."
+  },
+  {
+   "module": "run_agent",
+   "file": "(pyproject script)",
+   "signals": [
+    "config-script"
+   ],
+   "doc": ""
+  },
+  {
+   "module": "acp_adapter",
+   "file": "(pyproject script)",
+   "signals": [
+    "config-script"
+   ],
+   "doc": "ACP auth helpers — detect and advertise Hermes authentication methods."
+  }
+ ],
+ "configScripts": [
+  {
+   "name": "hermes",
+   "target": "hermes_cli.main:main"
+  },
+  {
+   "name": "hermes-agent",
+   "target": "run_agent:main"
+  },
+  {
+   "name": "hermes-acp",
+   "target": "acp_adapter.entry:main"
+  }
+ ],
+ "packages": [
+  {
+   "id": "tests",
+   "roleHint": "tests",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1649,
+   "loc": 598590,
+   "langs": {
+    "python": 1649
+   },
+   "doc": "Shared fixtures for the hermes-agent test suite.",
+   "topFiles": [
+    {
+     "path": "tests/hermes_cli/test_web_server.py",
+     "loc": 5907,
+     "doc": "Tests for hermes_cli.web_server and related config utilities.",
+     "entry": [
+      "framework:web(starlette)",
+      "framework:web(fastapi)"
+     ],
+     "defs": [
+      "TestReloadEnv",
+      "TestRedactKey",
+      "TestSessionTokenInjection",
+      "TestWebServerEndpoints",
+      "TestBuildSchemaFromConfig",
+      "TestConfigRoundTrip",
+      "TestNewEndpoints",
+      "TestModelContextLength"
+     ]
+    },
+    {
+     "path": "tests/hermes_cli/test_kanban_db.py",
+     "loc": 4762,
+     "doc": "Tests for the Kanban DB layer (hermes_cli.kanban_db).",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "_init_git_repo",
+      "test_init_db_is_idempotent",
+      "test_init_creates_expected_tables",
+      "test_connect_honors_kanban_busy_timeout_env",
+      "test_cross_process_init_lock_uses_windows_byte_range_lock",
+      "test_connect_rejects_tls_record_in_sqlite_header",
+      "test_connect_migrates_legacy_db_before_optional_column_indexes",
+      "test_create_task_no_parents_is_ready"
+     ]
+    },
+    {
+     "path": "tests/hermes_cli/test_kanban_core_functionality.py",
+     "loc": 4538,
+     "doc": "Core-functionality tests for the kanban kernel + CLI additions.",
+     "entry": [
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "test_idempotency_key_returns_existing_task",
+      "test_idempotency_key_ignored_for_archived",
+      "test_no_idempotency_key_never_collides",
+      "test_spawn_failure_auto_blocks_after_limit",
+      "test_successful_spawn_does_not_reset_failure_counter",
+      "test_successful_completion_resets_failure_counter",
+      "test_reassign_resets_failure_counter_for_new_profile",
+      "test_per_task_max_retries_overrides_dispatcher_limit"
+     ]
+    },
+    {
+     "path": "tests/gateway/test_matrix.py",
+     "loc": 4362,
+     "doc": "Tests for Matrix platform adapter (mautrix-python backend).",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_make_fake_mautrix",
+      "TestMatrixConfigLoading",
+      "_make_adapter",
+      "TestMatrixTypingIndicator",
+      "TestMatrixMxcToHttp",
+      "TestMatrixDmDetection",
+      "TestMatrixReplyFallbackStripping",
+      "TestMatrixBangCommandAlias"
+     ]
+    },
+    {
+     "path": "tests/tools/test_mcp_tool.py",
+     "loc": 4139,
+     "doc": "Tests for the MCP (Model Context Protocol) client support.",
+     "entry": [
+      "framework:mcp(mcp)"
+     ],
+     "defs": [
+      "_make_mcp_tool",
+      "_make_call_result",
+      "_make_mock_server",
+      "TestLoadMCPConfig",
+      "TestMCPStatus",
+      "TestSchemaConversion",
+      "TestCheckFunction",
+      "TestRunOnMcpLoop"
+     ]
+    },
+    {
+     "path": "tests/gateway/test_api_server.py",
+     "loc": 3547,
+     "doc": "Tests for the OpenAI-compatible API server gateway adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "TestCheckRequirements",
+      "TestResponseStore",
+      "TestIdempotencyCache",
+      "TestAdapterInit",
+      "TestAuth",
+      "_make_adapter",
+      "_create_app",
+      "TestAgentExecution"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 531
+    },
+    {
+     "to": "gateway",
+     "weight": 362
+    },
+    {
+     "to": "tools",
+     "weight": 335
+    },
+    {
+     "to": "agent",
+     "weight": 319
+    },
+    {
+     "to": "plugins",
+     "weight": 170
+    },
+    {
+     "to": "run_agent",
+     "weight": 127
+    },
+    {
+     "to": "cli",
+     "weight": 91
+    },
+    {
+     "to": "hermes_state",
+     "weight": 51
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 42
+    },
+    {
+     "to": "cron",
+     "weight": 30
+    },
+    {
+     "to": "model_tools",
+     "weight": 28
+    },
+    {
+     "to": "providers",
+     "weight": 16
+    }
+   ]
+  },
+  {
+   "id": "hermes_cli",
+   "roleHint": "entry",
+   "isEntry": true,
+   "entryKind": "api",
+   "fileCount": 180,
+   "loc": 139704,
+   "langs": {
+    "python": 180
+   },
+   "doc": "Cross-process active chat session leases.",
+   "topFiles": [
+    {
+     "path": "hermes_cli/web_server.py",
+     "loc": 12902,
+     "doc": "Hermes Agent — Web UI server.",
+     "entry": [
+      "framework:web(fastapi)",
+      "framework:web(uvicorn)"
+     ],
+     "defs": [
+      "_start_desktop_cron_ticker",
+      "_get_event_state",
+      "_get_chat_argv_lock",
+      "_has_valid_session_token",
+      "_has_valid_query_token",
+      "_require_token",
+      "should_require_auth",
+      "_is_accepted_host"
+     ]
+    },
+    {
+     "path": "hermes_cli/kanban.py",
+     "loc": 2831,
+     "doc": "CLI for the Hermes Kanban board — ``hermes kanban …`` subcommand.",
+     "entry": [
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_fmt_ts",
+      "_fmt_task_line",
+      "_task_to_dict",
+      "_run_state_kwargs",
+      "_parse_workspace_flag",
+      "_parse_branch_flag",
+      "_check_dispatcher_presence",
+      "build_parser"
+     ]
+    },
+    {
+     "path": "hermes_cli/model_setup_flows.py",
+     "loc": 2742,
+     "doc": "Per-provider model-selection wizard flows for ``hermes setup`` / ``hermes model``.",
+     "entry": [
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_prompt_auth_credentials_choice",
+      "_model_flow_openrouter",
+      "_model_flow_nous",
+      "_model_flow_openai_codex",
+      "_model_flow_xai_oauth",
+      "_model_flow_qwen_oauth",
+      "_model_flow_minimax_oauth",
+      "_model_flow_google_gemini_cli"
+     ]
+    },
+    {
+     "path": "hermes_cli/cli_commands_mixin.py",
+     "loc": 2294,
+     "doc": "Slash-command handlers for the interactive CLI (god-file decomposition Phase 4).",
+     "entry": [
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "CLICommandsMixin"
+     ]
+    },
+    {
+     "path": "hermes_cli/uninstall.py",
+     "loc": 931,
+     "doc": "Hermes Agent Uninstaller.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "log_info",
+      "log_success",
+      "log_warn",
+      "get_project_root",
+      "find_shell_configs",
+      "remove_path_from_shell_configs",
+      "remove_wrapper_script",
+      "_node_symlink_candidate_dirs"
+     ]
+    },
+    {
+     "path": "hermes_cli/dashboard_auth/routes.py",
+     "loc": 622,
+     "doc": "HTTP routes for the dashboard-auth OAuth round trip.",
+     "entry": [
+      "framework:web(fastapi)"
+     ],
+     "defs": [
+      "_redirect_uri",
+      "_client_ip",
+      "_prefix",
+      "_validate_post_login_target",
+      "_password_rate_limited",
+      "_reset_password_rate_limit",
+      "_PasswordLoginBody"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_constants",
+     "weight": 44
+    },
+    {
+     "to": "agent",
+     "weight": 40
+    },
+    {
+     "to": "tools",
+     "weight": 22
+    },
+    {
+     "to": "gateway",
+     "weight": 21
+    },
+    {
+     "to": "utils",
+     "weight": 18
+    },
+    {
+     "to": "hermes_state",
+     "weight": 8
+    },
+    {
+     "to": "providers",
+     "weight": 6
+    },
+    {
+     "to": "toolsets",
+     "weight": 6
+    },
+    {
+     "to": "cli",
+     "weight": 5
+    },
+    {
+     "to": "plugins",
+     "weight": 5
+    },
+    {
+     "to": "cron",
+     "weight": 4
+    },
+    {
+     "to": "model_tools",
+     "weight": 3
+    }
+   ]
+  },
+  {
+   "id": "apps",
+   "roleHint": "entry",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 537,
+   "loc": 116345,
+   "langs": {
+    "typescript": 459,
+    "javascript": 78
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "apps/desktop/src/lib/remend-tail.test.ts",
+     "loc": 106,
+     "doc": "",
+     "entry": [
+      "def main()"
+     ],
+     "defs": [
+      "blocksOf"
+     ]
+    },
+    {
+     "path": "apps/desktop/electron/main.cjs",
+     "loc": 6574,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "hiddenWindowsChildOptions",
+      "loadInstallStamp",
+      "resolveHermesHome",
+      "hermesManagedNodePathEntries",
+      "pathWithHermesManagedNode",
+      "readPersistedThemeSource",
+      "writePersistedThemeSource",
+      "clampIntensity"
+     ]
+    },
+    {
+     "path": "apps/desktop/src/app/chat/composer/index.tsx",
+     "loc": 2117,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "slashChipKindForItem",
+      "ChatBar",
+      "ChatBarFallback"
+     ]
+    },
+    {
+     "path": "apps/desktop/src/i18n/zh.ts",
+     "loc": 2105,
+     "doc": "",
+     "entry": [],
+     "defs": []
+    },
+    {
+     "path": "apps/desktop/src/i18n/ja.ts",
+     "loc": 2060,
+     "doc": "",
+     "entry": [],
+     "defs": []
+    },
+    {
+     "path": "apps/desktop/src/i18n/zh-hant.ts",
+     "loc": 1998,
+     "doc": "",
+     "entry": [],
+     "defs": []
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "plugins",
+   "roleHint": "service",
+   "isEntry": true,
+   "entryKind": "cli",
+   "fileCount": 169,
+   "loc": 94923,
+   "langs": {
+    "python": 167,
+    "javascript": 2
+   },
+   "doc": "Shared concurrency helpers for plugin authors.",
+   "topFiles": [
+    {
+     "path": "plugins/platforms/feishu/adapter.py",
+     "loc": 5512,
+     "doc": "Feishu/Lark platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_is_bot_sender",
+      "_sender_identity",
+      "_escape_markdown_text",
+      "_to_boolean",
+      "_is_style_enabled",
+      "_wrap_inline_code",
+      "_sanitize_fence_language",
+      "_render_text_element"
+     ]
+    },
+    {
+     "path": "plugins/platforms/matrix/adapter.py",
+     "loc": 4374,
+     "doc": "Matrix gateway adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_resolve_matrix_bang_command",
+      "_normalize_matrix_bang_command",
+      "_MatrixHtmlSanitizer",
+      "get_matrix_capabilities",
+      "_looks_like_matrix_image_filename",
+      "_matrix_event_timestamp_seconds",
+      "_create_matrix_session",
+      "_check_e2ee_deps"
+     ]
+    },
+    {
+     "path": "plugins/platforms/slack/adapter.py",
+     "loc": 4112,
+     "doc": "Slack platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "check_slack_requirements",
+      "_extract_text_from_slack_blocks",
+      "_serialize_slack_blocks_for_agent",
+      "_apply_slack_proxy",
+      "_resolve_slack_proxy_url",
+      "SlackAdapter",
+      "_standalone_send",
+      "interactive_setup"
+     ]
+    },
+    {
+     "path": "plugins/platforms/google_chat/adapter.py",
+     "loc": 3349,
+     "doc": "Google Chat platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_load_google_modules",
+      "_is_retryable_error",
+      "check_google_chat_requirements",
+      "_is_google_owned_host",
+      "_redact_sensitive",
+      "_mime_for_message_type",
+      "_ThreadCountStore",
+      "GoogleChatAdapter"
+     ]
+    },
+    {
+     "path": "plugins/kanban/dashboard/plugin_api.py",
+     "loc": 2455,
+     "doc": "Kanban dashboard plugin — backend API routes.",
+     "entry": [
+      "framework:web(fastapi)"
+     ],
+     "defs": [
+      "_ws_upgrade_authorized",
+      "_resolve_board",
+      "_conn",
+      "_task_dict",
+      "_event_dict",
+      "_comment_dict",
+      "_attachment_dict",
+      "_run_dict"
+     ]
+    },
+    {
+     "path": "plugins/platforms/wecom/adapter.py",
+     "loc": 1866,
+     "doc": "WeCom (Enterprise WeChat) platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "check_wecom_requirements",
+      "_coerce_list",
+      "_normalize_entry",
+      "_entry_matches",
+      "WeComAdapter",
+      "qr_scan_for_bot_info",
+      "_standalone_send",
+      "interactive_setup"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 45
+    },
+    {
+     "to": "tools",
+     "weight": 37
+    },
+    {
+     "to": "agent",
+     "weight": 35
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 34
+    },
+    {
+     "to": "gateway",
+     "weight": 29
+    },
+    {
+     "to": "providers",
+     "weight": 28
+    },
+    {
+     "to": "utils",
+     "weight": 13
+    },
+    {
+     "to": "cron",
+     "weight": 2
+    },
+    {
+     "to": "hermes_state",
+     "weight": 2
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "tools",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 104,
+   "loc": 80789,
+   "langs": {
+    "python": 104
+   },
+   "doc": "Strip ANSI escape sequences from subprocess output.",
+   "topFiles": [
+    {
+     "path": "tools/send_message_tool.py",
+     "loc": 1692,
+     "doc": "Send Message Tool -- cross-channel messaging via platform APIs.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_sanitize_error_text",
+      "_error",
+      "_display_chat_id",
+      "_telegram_retry_delay",
+      "_send_telegram_message_with_retry",
+      "send_message_tool",
+      "_handle_list",
+      "_handle_react"
+     ]
+    },
+    {
+     "path": "tools/computer_use/cua_backend.py",
+     "loc": 781,
+     "doc": "Cua-driver backend (macOS only).",
+     "entry": [
+      "framework:mcp(mcp)"
+     ],
+     "defs": [
+      "_is_macos",
+      "cua_driver_binary_available",
+      "cua_driver_install_hint",
+      "_parse_windows_from_text",
+      "_parse_elements_from_tree",
+      "_image_dimensions_from_bytes",
+      "_split_tree_text",
+      "_parse_key_combo"
+     ]
+    },
+    {
+     "path": "tools/homeassistant_tool.py",
+     "loc": 514,
+     "doc": "Home Assistant tool for controlling smart home devices via REST API.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_get_config",
+      "_get_headers",
+      "_filter_and_summarize",
+      "_async_list_entities",
+      "_async_get_state",
+      "_build_service_payload",
+      "_parse_service_response",
+      "_async_call_service"
+     ]
+    },
+    {
+     "path": "tools/mcp_tool.py",
+     "loc": 4717,
+     "doc": "",
+     "entry": [
+      "framework:mcp(mcp)"
+     ],
+     "defs": [
+      "_get_mcp_stderr_log",
+      "_write_stderr_log_header",
+      "_check_message_handler_support",
+      "_build_safe_env",
+      "_sanitize_error",
+      "_exc_str",
+      "_is_method_not_found_error",
+      "_scan_mcp_description"
+     ]
+    },
+    {
+     "path": "tools/browser_tool.py",
+     "loc": 3892,
+     "doc": "",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "_browser_candidate_path_dirs",
+      "_merge_browser_path",
+      "_get_command_timeout",
+      "_get_vision_model",
+      "_get_extraction_model",
+      "_resolve_cdp_override",
+      "_get_cdp_override",
+      "_get_dialog_policy_config"
+     ]
+    },
+    {
+     "path": "tools/tts_tool.py",
+     "loc": 2845,
+     "doc": "",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "get_env_value",
+      "_import_edge_tts",
+      "_import_elevenlabs",
+      "_import_openai_client",
+      "_import_mistral_client",
+      "_import_sounddevice",
+      "_import_kittentts",
+      "_import_piper"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 39
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 33
+    },
+    {
+     "to": "agent",
+     "weight": 31
+    },
+    {
+     "to": "utils",
+     "weight": 15
+    },
+    {
+     "to": "gateway",
+     "weight": 12
+    },
+    {
+     "to": "model_tools",
+     "weight": 6
+    },
+    {
+     "to": "plugins",
+     "weight": 3
+    },
+    {
+     "to": "cron",
+     "weight": 2
+    },
+    {
+     "to": "toolsets",
+     "weight": 2
+    },
+    {
+     "to": "cli",
+     "weight": 1
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "agent",
+   "roleHint": "service",
+   "isEntry": true,
+   "entryKind": "mcp",
+   "fileCount": 119,
+   "loc": 76548,
+   "langs": {
+    "python": 119
+   },
+   "doc": "Implementation of :meth:`AIAgent.__init__` — extracted as a module function.",
+   "topFiles": [
+    {
+     "path": "agent/lsp/cli.py",
+     "loc": 300,
+     "doc": "``hermes lsp`` CLI subcommand.",
+     "entry": [
+      "name:cli",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "register_subparser",
+      "run_lsp_command",
+      "_cmd_status",
+      "_cmd_list",
+      "_cmd_install",
+      "_cmd_install_all",
+      "_cmd_restart",
+      "_cmd_which"
+     ]
+    },
+    {
+     "path": "agent/transports/hermes_tools_mcp_server.py",
+     "loc": 234,
+     "doc": "Hermes-tools-as-MCP server for the codex_app_server runtime.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:mcp(mcp)"
+     ],
+     "defs": [
+      "_build_server",
+      "main"
+     ]
+    },
+    {
+     "path": "agent/auxiliary_client.py",
+     "loc": 6121,
+     "doc": "Shared auxiliary client router for side tasks.",
+     "entry": [],
+     "defs": [
+      "_load_openai_cls",
+      "_OpenAIProxy",
+      "_aux_interrupt_protected",
+      "_safe_isinstance",
+      "_extract_url_query_params",
+      "_normalize_aux_provider",
+      "_is_kimi_model",
+      "_is_arcee_trinity_thinking"
+     ]
+    },
+    {
+     "path": "agent/conversation_loop.py",
+     "loc": 4562,
+     "doc": "The agent conversation loop — extracted from ``run_agent.AIAgent``.",
+     "entry": [],
+     "defs": [
+      "_image_error_max_dimension",
+      "_ollama_context_limit_error",
+      "_ra",
+      "_nous_entitlement_message",
+      "_print_nous_entitlement_guidance",
+      "_is_nous_inference_route",
+      "_billing_or_entitlement_message",
+      "_print_billing_or_entitlement_guidance"
+     ]
+    },
+    {
+     "path": "agent/chat_completion_helpers.py",
+     "loc": 2716,
+     "doc": "Helper functions for the chat-completions code path.",
+     "entry": [],
+     "defs": [
+      "_ra",
+      "estimate_request_context_tokens",
+      "_is_openai_codex_backend",
+      "_env_float",
+      "interruptible_api_call",
+      "build_api_kwargs",
+      "build_assistant_message",
+      "rewrite_prompt_model_identity"
+     ]
+    },
+    {
+     "path": "agent/agent_runtime_helpers.py",
+     "loc": 2626,
+     "doc": "Assorted AIAgent runtime helpers — moved out of run_agent.py for clarity.",
+     "entry": [],
+     "defs": [
+      "_ra",
+      "agent_runtime_owns_post_tool_hook",
+      "convert_to_trajectory_format",
+      "sanitize_tool_call_arguments",
+      "repair_message_sequence",
+      "repair_message_sequence_with_cursor",
+      "strip_think_blocks",
+      "recover_with_credential_pool"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 34
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 25
+    },
+    {
+     "to": "tools",
+     "weight": 25
+    },
+    {
+     "to": "utils",
+     "weight": 19
+    },
+    {
+     "to": "run_agent",
+     "weight": 10
+    },
+    {
+     "to": "gateway",
+     "weight": 6
+    },
+    {
+     "to": "providers",
+     "weight": 5
+    },
+    {
+     "to": "model_tools",
+     "weight": 4
+    },
+    {
+     "to": "hermes_logging",
+     "weight": 3
+    },
+    {
+     "to": "hermes_state",
+     "weight": 2
+    },
+    {
+     "to": "hermes_time",
+     "weight": 2
+    },
+    {
+     "to": "cron",
+     "weight": 2
+    }
+   ]
+  },
+  {
+   "id": "ui-tui",
+   "roleHint": "interface",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 357,
+   "loc": 70857,
+   "langs": {
+    "javascript": 5,
+    "typescript": 352
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "ui-tui/src/__tests__/markdown.test.ts",
+     "loc": 332,
+     "doc": "",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": []
+    },
+    {
+     "path": "ui-tui/packages/hermes-ink/src/ink/ink.tsx",
+     "loc": 2706,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "makeAltScreenParkPatch",
+      "Ink",
+      "drainStdin"
+     ]
+    },
+    {
+     "path": "ui-tui/packages/hermes-ink/src/native-ts/yoga-layout/index.ts",
+     "loc": 2327,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "pointValue",
+      "percentValue",
+      "resolveValue",
+      "isDefined",
+      "sameFloat",
+      "defaultStyle",
+      "resolveEdge",
+      "resolveEdgeRaw"
+     ]
+    },
+    {
+     "path": "ui-tui/src/__tests__/createGatewayEventHandler.test.ts",
+     "loc": 1602,
+     "doc": "",
+     "entry": [],
+     "defs": []
+    },
+    {
+     "path": "ui-tui/packages/hermes-ink/src/ink/screen.ts",
+     "loc": 1591,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "CharPool",
+      "HyperlinkPool",
+      "StylePool",
+      "hasVisibleSpaceEffect",
+      "initCharAscii",
+      "packWord1",
+      "isEmptyCellByIndex",
+      "isEmptyCellAt"
+     ]
+    },
+    {
+     "path": "ui-tui/packages/hermes-ink/src/ink/render-node-to-output.ts",
+     "loc": 1583,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "isXtermJsHost",
+      "resetLayoutShifted",
+      "didLayoutShift",
+      "didAbsoluteOverlayMove",
+      "resetScrollHint",
+      "getScrollHint",
+      "resetScrollDrainNode",
+      "getScrollDrainNode"
+     ]
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "gateway",
+   "roleHint": "gateway",
+   "isEntry": true,
+   "entryKind": "api",
+   "fileCount": 62,
+   "loc": 67255,
+   "langs": {
+    "python": 62
+   },
+   "doc": "User-authorization methods for ``GatewayRunner``.",
+   "topFiles": [
+    {
+     "path": "gateway/run.py",
+     "loc": 17631,
+     "doc": "Gateway runner - entry point for messaging platform integrations.",
+     "entry": [
+      "name:runner",
+      "__main__guard",
+      "def main()",
+      "framework:web(aiohttp)",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_ensure_windows_gateway_venv_imports",
+      "_gateway_platform_value",
+      "_non_conversational_metadata",
+      "_is_transient_network_error",
+      "_gateway_loop_exception_handler",
+      "_redact_gateway_user_facing_secrets",
+      "_gateway_provider_error_reply",
+      "_looks_like_gateway_provider_error"
+     ]
+    },
+    {
+     "path": "gateway/platforms/api_server.py",
+     "loc": 4407,
+     "doc": "OpenAI-compatible API server platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_hermes_version",
+      "_coerce_port",
+      "_coerce_request_bool",
+      "_normalize_chat_content",
+      "_normalize_multimodal_content",
+      "_content_has_visible_payload",
+      "_multimodal_validation_error",
+      "_session_chat_user_message"
+     ]
+    },
+    {
+     "path": "gateway/platforms/qqbot/adapter.py",
+     "loc": 3197,
+     "doc": "QQ Bot platform adapter using the Official QQ Bot API (v2).",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "QQCloseError",
+      "check_qq_requirements",
+      "_coerce_list",
+      "QQAdapter"
+     ]
+    },
+    {
+     "path": "gateway/platforms/weixin.py",
+     "loc": 2359,
+     "doc": "Weixin platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_is_stale_session_ret",
+      "_make_ssl_connector",
+      "check_weixin_requirements",
+      "_safe_id",
+      "_json_dumps",
+      "_pkcs7_pad",
+      "_aes128_ecb_encrypt",
+      "_aes128_ecb_decrypt"
+     ]
+    },
+    {
+     "path": "gateway/platforms/whatsapp_cloud.py",
+     "loc": 1957,
+     "doc": "WhatsApp Cloud API adapter — official Meta WhatsApp Business Platform.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_ext_for_mime",
+      "check_whatsapp_cloud_requirements",
+      "WhatsAppCloudAdapter"
+     ]
+    },
+    {
+     "path": "gateway/platforms/bluebubbles.py",
+     "loc": 1039,
+     "doc": "BlueBubbles iMessage platform adapter.",
+     "entry": [
+      "framework:web(aiohttp)"
+     ],
+     "defs": [
+      "_redact",
+      "check_bluebubbles_requirements",
+      "_normalize_server_url",
+      "BlueBubblesAdapter"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 16
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 14
+    },
+    {
+     "to": "utils",
+     "weight": 11
+    },
+    {
+     "to": "tools",
+     "weight": 7
+    },
+    {
+     "to": "agent",
+     "weight": 6
+    },
+    {
+     "to": "hermes_state",
+     "weight": 5
+    },
+    {
+     "to": "run_agent",
+     "weight": 3
+    },
+    {
+     "to": "plugins",
+     "weight": 2
+    },
+    {
+     "to": "cli",
+     "weight": 2
+    },
+    {
+     "to": "cron",
+     "weight": 2
+    },
+    {
+     "to": "hermes_logging",
+     "weight": 1
+    },
+    {
+     "to": "hermes_time",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "web",
+   "roleHint": "interface",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 107,
+   "loc": 42415,
+   "langs": {
+    "javascript": 1,
+    "typescript": 106
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "web/src/lib/api.ts",
+     "loc": 2251,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "readBasePath",
+      "setSessionHeader",
+      "setManagementProfile",
+      "getManagementProfile",
+      "withManagementProfile",
+      "fetchJSON",
+      "pluginPath",
+      "getSessionToken"
+     ]
+    },
+    {
+     "path": "web/src/pages/SessionsPage.tsx",
+     "loc": 1740,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "SnippetHighlight",
+      "ToolCallBlock",
+      "splitCompactionContent",
+      "MessageBubble",
+      "MessageList",
+      "SessionRow",
+      "SessionsPagination",
+      "SessionsPage"
+     ]
+    },
+    {
+     "path": "web/src/pages/SkillsPage.tsx",
+     "loc": 1537,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "prettyCategory",
+      "toolsetIcon",
+      "SkillsPage",
+      "SkillRow",
+      "PanelItem",
+      "trustVisual",
+      "verdictVisual",
+      "HubBrowser"
+     ]
+    },
+    {
+     "path": "web/src/pages/ProfilesPage.tsx",
+     "loc": 1426,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "ProfilesLoadingSpinner",
+      "ProfileActionsMenu",
+      "ProfilesPage"
+     ]
+    },
+    {
+     "path": "web/src/pages/SystemPage.tsx",
+     "loc": 1290,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "formatBytes",
+      "formatDuration",
+      "ActionLogViewer",
+      "SystemPage"
+     ]
+    },
+    {
+     "path": "web/src/App.tsx",
+     "loc": 1266,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "RootRedirect",
+      "UnknownRouteFallback",
+      "ChatRouteSink",
+      "resolveIcon",
+      "buildNavItems",
+      "partitionSidebarNav",
+      "buildRoutes",
+      "App"
+     ]
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "optional-skills",
+   "roleHint": "tooling",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 57,
+   "loc": 19525,
+   "langs": {
+    "python": 56,
+    "javascript": 1
+   },
+   "doc": "Named RGB palettes for pixel_art() and pixel_art_video().",
+   "topFiles": [
+    {
+     "path": "optional-skills/creative/pixel-art/scripts/pixel_art_video.py",
+     "loc": 346,
+     "doc": "Pixel art video — overlay procedural animations onto a source image.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_px",
+      "_pixel_cross",
+      "init_stars",
+      "draw_stars",
+      "init_fireflies",
+      "draw_fireflies",
+      "init_leaves",
+      "draw_leaves"
+     ]
+    },
+    {
+     "path": "optional-skills/research/darwinian-evolver/templates/custom_problem_template.py",
+     "loc": 241,
+     "doc": "Template: a custom darwinian-evolver problem.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_client",
+      "_prompt_llm",
+      "MyOrganism",
+      "MyFailureCase",
+      "MyEvaluator",
+      "MyMutator",
+      "make_problem",
+      "main"
+     ]
+    },
+    {
+     "path": "optional-skills/mlops/training/trl-fine-tuning/templates/basic_grpo_training.py",
+     "loc": 229,
+     "doc": "Basic GRPO Training Template",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "get_dataset",
+      "extract_xml_tag",
+      "extract_answer",
+      "correctness_reward_func",
+      "format_reward_func",
+      "incremental_format_reward_func",
+      "setup_model_and_tokenizer",
+      "get_peft_config"
+     ]
+    },
+    {
+     "path": "optional-skills/research/darwinian-evolver/scripts/parrot_openrouter.py",
+     "loc": 219,
+     "doc": "parrot_openrouter: same as the upstream `parrot` example but the LLM call goes",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_client",
+      "_prompt_llm",
+      "ParrotOrganism",
+      "ParrotEvaluationFailureCase",
+      "ImproveParrotMutator",
+      "ParrotEvaluator",
+      "make_problem",
+      "main"
+     ]
+    },
+    {
+     "path": "optional-skills/creative/pixel-art/scripts/pixel_art.py",
+     "loc": 163,
+     "doc": "Pixel art converter — Floyd-Steinberg dithering with preset or named palette.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "pixel_art",
+      "main"
+     ]
+    },
+    {
+     "path": "optional-skills/research/darwinian-evolver/scripts/show_snapshot.py",
+     "loc": 93,
+     "doc": "show_snapshot.py — Dump the population from a darwinian-evolver snapshot pickle.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "main"
+     ]
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "cli",
+   "roleHint": "entry",
+   "isEntry": true,
+   "entryKind": "cli",
+   "fileCount": 1,
+   "loc": 14875,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "cli.py",
+     "loc": 14875,
+     "doc": "",
+     "entry": [
+      "name:cli",
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "CanonicalUsage",
+      "estimate_usage_cost",
+      "format_duration_compact",
+      "format_token_count_compact",
+      "is_table_divider",
+      "looks_like_table_row",
+      "realign_markdown_tables",
+      "_strip_reasoning_tags"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_logging",
+     "weight": 1
+    },
+    {
+     "to": "toolsets",
+     "weight": 1
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    },
+    {
+     "to": "hermes_bootstrap",
+     "weight": 1
+    },
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "utils",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    },
+    {
+     "to": "model_tools",
+     "weight": 1
+    },
+    {
+     "to": "gateway",
+     "weight": 1
+    },
+    {
+     "to": "cron",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "tui_gateway",
+   "roleHint": "gateway",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 8,
+   "loc": 12173,
+   "langs": {
+    "python": 8
+   },
+   "doc": "Best-effort WebSocket publisher transport for the PTY-side gateway.",
+   "topFiles": [
+    {
+     "path": "tui_gateway/ws.py",
+     "loc": 341,
+     "doc": "WebSocket transport for the tui_gateway JSON-RPC server.",
+     "entry": [
+      "framework:web(starlette)"
+     ],
+     "defs": [
+      "WSTransport",
+      "_ws_peer_label",
+      "_disable_nagle",
+      "handle_ws"
+     ]
+    },
+    {
+     "path": "tui_gateway/slash_worker.py",
+     "loc": 138,
+     "doc": "Persistent slash-command worker — one HermesCLI per TUI session.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_env_float",
+      "_is_orphaned",
+      "_start_parent_death_watchdog",
+      "_run",
+      "main"
+     ]
+    },
+    {
+     "path": "tui_gateway/server.py",
+     "loc": 10960,
+     "doc": "",
+     "entry": [
+      "name:server"
+     ],
+     "defs": [
+      "_panic_hook",
+      "_thread_panic_hook",
+      "_DropTransport",
+      "_SlashWorker",
+      "_load_busy_input_mode",
+      "_notify_session_boundary",
+      "_claim_active_session_slot",
+      "_release_active_session_slot"
+     ]
+    },
+    {
+     "path": "tui_gateway/entry.py",
+     "loc": 336,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_install_sidecar_publisher",
+      "_shutdown_grace_seconds",
+      "_log_signal",
+      "_log_exit",
+      "wait_for_mcp_discovery",
+      "mcp_discovery_in_flight",
+      "join_mcp_discovery",
+      "main"
+     ]
+    },
+    {
+     "path": "tui_gateway/transport.py",
+     "loc": 220,
+     "doc": "Transport abstraction for the tui_gateway JSON-RPC server.",
+     "entry": [],
+     "defs": [
+      "current_transport",
+      "bind_transport",
+      "reset_transport",
+      "StdioTransport",
+      "TeeTransport"
+     ]
+    },
+    {
+     "path": "tui_gateway/event_publisher.py",
+     "loc": 127,
+     "doc": "Best-effort WebSocket publisher transport for the PTY-side gateway.",
+     "entry": [],
+     "defs": [
+      "WsPublisherTransport"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "agent",
+     "weight": 3
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 2
+    },
+    {
+     "to": "tools",
+     "weight": 2
+    },
+    {
+     "to": "cli",
+     "weight": 2
+    },
+    {
+     "to": "toolsets",
+     "weight": 1
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "utils",
+     "weight": 1
+    },
+    {
+     "to": "gateway",
+     "weight": 1
+    },
+    {
+     "to": "model_tools",
+     "weight": 1
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "skills",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 35,
+   "loc": 10305,
+   "langs": {
+    "python": 34,
+    "javascript": 1
+   },
+   "doc": "_common.py — Shared logic for ComfyUI skill scripts.",
+   "topFiles": [
+    {
+     "path": "skills/productivity/powerpoint/scripts/clean.py",
+     "loc": 287,
+     "doc": "Remove unreferenced files from an unpacked PPTX directory.",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "get_slides_in_sldidlst",
+      "remove_orphaned_slides",
+      "remove_trash_directory",
+      "get_slide_referenced_files",
+      "remove_orphaned_rels_files",
+      "get_referenced_files",
+      "remove_orphaned_files",
+      "update_content_types"
+     ]
+    },
+    {
+     "path": "skills/productivity/powerpoint/scripts/add_slide.py",
+     "loc": 196,
+     "doc": "Add a new slide to an unpacked PPTX directory.",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "get_next_slide_number",
+      "create_slide_from_layout",
+      "duplicate_slide",
+      "_add_to_content_types",
+      "_add_to_presentation_rels",
+      "_get_next_slide_id",
+      "parse_source"
+     ]
+    },
+    {
+     "path": "skills/productivity/powerpoint/scripts/office/pack.py",
+     "loc": 160,
+     "doc": "Pack a directory into a DOCX, PPTX, or XLSX file.",
+     "entry": [
+      "__main__guard",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "pack",
+      "_run_validation",
+      "_condense_xml"
+     ]
+    },
+    {
+     "path": "skills/productivity/maps/scripts/maps_client.py",
+     "loc": 1298,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_tags_for",
+      "print_json",
+      "error_exit",
+      "http_get",
+      "http_get_text",
+      "http_post",
+      "overpass_query",
+      "haversine_m"
+     ]
+    },
+    {
+     "path": "skills/productivity/google-workspace/scripts/google_api.py",
+     "loc": 1226,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_normalize_authorized_user_payload",
+      "_ensure_authenticated",
+      "_stored_token_scopes",
+      "_gws_binary",
+      "_gws_env",
+      "_run_gws",
+      "_headers_dict",
+      "_extract_message_body"
+     ]
+    },
+    {
+     "path": "skills/creative/comfyui/scripts/run_workflow.py",
+     "loc": 797,
+     "doc": "",
+     "entry": [
+      "name:runner",
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "WorkflowRunError",
+      "ComfyRunner",
+      "_inline_schema",
+      "load_schema",
+      "inject_params",
+      "download_outputs",
+      "parse_input_image_arg",
+      "main"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "scripts",
+   "roleHint": "tooling",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 20,
+   "loc": 8551,
+   "langs": {
+    "python": 17,
+    "javascript": 3
+   },
+   "doc": "Quick benchmark: subprocess eval vs supervisor-WS eval.",
+   "topFiles": [
+    {
+     "path": "scripts/benchmark_browser_eval.py",
+     "loc": 139,
+     "doc": "Quick benchmark: subprocess eval vs supervisor-WS eval.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_find_chrome",
+      "_start_chrome",
+      "main"
+     ]
+    },
+    {
+     "path": "scripts/release.py",
+     "loc": 2258,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "git",
+      "git_result",
+      "get_last_tag",
+      "next_available_tag",
+      "get_current_version",
+      "bump_version",
+      "update_version_files",
+      "_update_acp_registry_versions"
+     ]
+    },
+    {
+     "path": "scripts/run_tests_parallel.py",
+     "loc": 863,
+     "doc": "",
+     "entry": [
+      "name:runner",
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_count_tests",
+      "_discover_files",
+      "_kill_tree",
+      "_run_one_file",
+      "_parse_pytest_summary",
+      "_format_file",
+      "_print_progress",
+      "_print_inline_failure"
+     ]
+    },
+    {
+     "path": "scripts/check-windows-footguns.py",
+     "loc": 633,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "should_scan_file",
+      "iter_files",
+      "_strip_code",
+      "_find_unquoted_hash",
+      "scan_file",
+      "get_staged_files",
+      "get_diff_files",
+      "parse_args"
+     ]
+    },
+    {
+     "path": "scripts/profile-tui.py",
+     "loc": 626,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "pick_longest_session",
+      "drain",
+      "hold_key",
+      "summarize",
+      "pct",
+      "format_report",
+      "key_metrics",
+      "format_diff"
+     ]
+    },
+    {
+     "path": "scripts/tool_search_livetest.py",
+     "loc": 550,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "setup_isolated_home",
+      "_yaml_dump",
+      "register_fake_tools",
+      "reset_module_state",
+      "run_one_scenario",
+      "_redact_secrets",
+      "_trim_args",
+      "_count_assistant_turns"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 5
+    },
+    {
+     "to": "tools",
+     "weight": 3
+    },
+    {
+     "to": "utils",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "trajectory_compressor",
+     "weight": 1
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "run_agent",
+   "roleHint": "entry",
+   "isEntry": true,
+   "entryKind": "cli",
+   "fileCount": 1,
+   "loc": 5551,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "run_agent.py",
+     "loc": 5551,
+     "doc": "",
+     "entry": [
+      "name:runner",
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_launch_cwd_for_session",
+      "_session_source_for_agent",
+      "_routermint_headers",
+      "_pool_may_recover_from_rate_limit",
+      "_qwen_portal_headers",
+      "_StreamErrorEvent",
+      "AIAgent",
+      "main"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "toolsets",
+     "weight": 1
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    },
+    {
+     "to": "hermes_bootstrap",
+     "weight": 1
+    },
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "utils",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    },
+    {
+     "to": "gateway",
+     "weight": 1
+    },
+    {
+     "to": "model_tools",
+     "weight": 1
+    },
+    {
+     "to": "providers",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "cron",
+   "roleHint": "tooling",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 9,
+   "loc": 5421,
+   "langs": {
+    "python": 9
+   },
+   "doc": "Automation Blueprints — parameterized automation blueprints with typed slots.",
+   "topFiles": [
+    {
+     "path": "cron/scheduler.py",
+     "loc": 2367,
+     "doc": "Cron job scheduler - executes due jobs.",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "_summarize_cron_failure_for_delivery",
+      "CronPromptInjectionBlocked",
+      "_resolve_cron_disabled_toolsets",
+      "_resolve_cron_enabled_toolsets",
+      "_get_parallel_pool",
+      "_get_sequential_pool",
+      "_shutdown_parallel_pool",
+      "_get_hermes_home"
+     ]
+    },
+    {
+     "path": "cron/scripts/classify_items.py",
+     "loc": 227,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_eprint",
+      "_load_items",
+      "_item_id",
+      "_build_prompt",
+      "_parse_scores",
+      "main"
+     ]
+    },
+    {
+     "path": "cron/jobs.py",
+     "loc": 1460,
+     "doc": "Cron job storage and management.",
+     "entry": [],
+     "defs": [
+      "_jobs_lock_file",
+      "_job_output_dir",
+      "_normalize_skill_list",
+      "_apply_skill_fields",
+      "_coerce_job_text",
+      "_schedule_display_for_job",
+      "_normalize_job_record",
+      "_secure_dir"
+     ]
+    },
+    {
+     "path": "cron/blueprint_catalog.py",
+     "loc": 714,
+     "doc": "Automation Blueprints — parameterized automation blueprints with typed slots.",
+     "entry": [],
+     "defs": [
+      "BlueprintFillError",
+      "get_blueprint",
+      "blueprint_form_schema",
+      "blueprint_slash_command",
+      "blueprint_deeplink",
+      "_humanize_schedule",
+      "blueprint_catalog_entry",
+      "_resolve_schedule"
+     ]
+    },
+    {
+     "path": "cron/suggestions.py",
+     "loc": 258,
+     "doc": "Suggested cron jobs — proposed automations the user accepts with one tap.",
+     "entry": [],
+     "defs": [
+      "_secure_file",
+      "_ensure_dir",
+      "_load_raw",
+      "_save_raw",
+      "load_suggestions",
+      "list_pending",
+      "add_suggestion",
+      "get_suggestion"
+     ]
+    },
+    {
+     "path": "cron/scheduler_provider.py",
+     "loc": 195,
+     "doc": "CronScheduler provider interface (Axis B — the trigger).",
+     "entry": [],
+     "defs": [
+      "CronScheduler",
+      "resolve_cron_scheduler",
+      "InProcessCronScheduler"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_time",
+     "weight": 3
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 3
+    },
+    {
+     "to": "utils",
+     "weight": 2
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 2
+    },
+    {
+     "to": "agent",
+     "weight": 2
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    },
+    {
+     "to": "gateway",
+     "weight": 1
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    },
+    {
+     "to": "plugins",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "acp_adapter",
+   "roleHint": "gateway",
+   "isEntry": true,
+   "entryKind": "cli",
+   "fileCount": 11,
+   "loc": 5195,
+   "langs": {
+    "python": 11
+   },
+   "doc": "ACP auth helpers — detect and advertise Hermes authentication methods.",
+   "topFiles": [
+    {
+     "path": "acp_adapter/server.py",
+     "loc": 2060,
+     "doc": "ACP agent server — exposes Hermes Agent via the Agent Client Protocol.",
+     "entry": [
+      "name:server"
+     ],
+     "defs": [
+      "_resource_display_name",
+      "_is_text_resource",
+      "_is_image_resource",
+      "_guess_image_mime_from_path",
+      "_image_data_url",
+      "_path_from_file_uri",
+      "_decode_text_bytes",
+      "_format_resource_text"
+     ]
+    },
+    {
+     "path": "acp_adapter/entry.py",
+     "loc": 267,
+     "doc": "CLI entry point for the hermes-agent ACP adapter.",
+     "entry": [
+      "__main__guard",
+      "def main()",
+      "framework:cli(argparse)"
+     ],
+     "defs": [
+      "_BenignProbeMethodFilter",
+      "_setup_logging",
+      "_load_env",
+      "_parse_args",
+      "_print_version",
+      "_run_check",
+      "_run_setup",
+      "_run_setup_browser"
+     ]
+    },
+    {
+     "path": "acp_adapter/__main__.py",
+     "loc": 6,
+     "doc": "Allow running the ACP adapter as ``python -m acp_adapter``.",
+     "entry": [
+      "name:main"
+     ],
+     "defs": []
+    },
+    {
+     "path": "acp_adapter/tools.py",
+     "loc": 1292,
+     "doc": "ACP tool-call helpers for mapping hermes tools to ACP ToolKind and building content.",
+     "entry": [],
+     "defs": [
+      "get_tool_kind",
+      "make_tool_call_id",
+      "build_tool_title",
+      "_text",
+      "_json_loads_maybe",
+      "_tool_result_failed",
+      "_truncate_text",
+      "_fenced_text"
+     ]
+    },
+    {
+     "path": "acp_adapter/session.py",
+     "loc": 624,
+     "doc": "ACP session manager — maps ACP sessions to Hermes AIAgent instances.",
+     "entry": [],
+     "defs": [
+      "_win_path_to_wsl",
+      "_translate_acp_cwd",
+      "_normalize_cwd_for_compare",
+      "_build_session_title",
+      "_format_updated_at",
+      "_updated_at_sort_key",
+      "_acp_stderr_print",
+      "_register_task_cwd"
+     ]
+    },
+    {
+     "path": "acp_adapter/edit_approval.py",
+     "loc": 287,
+     "doc": "Pre-execution ACP edit approval helpers.",
+     "entry": [],
+     "defs": [
+      "set_edit_approval_requester",
+      "reset_edit_approval_requester",
+      "clear_edit_approval_requester",
+      "get_edit_approval_requester",
+      "_read_text_if_exists",
+      "_proposal_for_write_file",
+      "_proposal_for_patch_replace",
+      "build_edit_proposal"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "agent",
+     "weight": 5
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 4
+    },
+    {
+     "to": "tools",
+     "weight": 4
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 2
+    },
+    {
+     "to": "hermes_bootstrap",
+     "weight": 1
+    },
+    {
+     "to": "model_tools",
+     "weight": 1
+    },
+    {
+     "to": "gateway",
+     "weight": 1
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "hermes_state",
+   "roleHint": "data",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 5018,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "hermes_state.py",
+     "loc": 5018,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "_delegate_from_json",
+      "_ephemeral_child_sql",
+      "_collect_delegate_child_ids",
+      "_delete_delegate_children",
+      "_set_last_init_error",
+      "get_last_init_error",
+      "format_session_db_unavailable",
+      "_on_disk_journal_mode"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "website",
+   "roleHint": "interface",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 10,
+   "loc": 4318,
+   "langs": {
+    "typescript": 5,
+    "python": 4,
+    "javascript": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "website/scripts/generate-skill-docs.py",
+     "loc": 774,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_wrap_ascii_art_code_blocks",
+      "mdx_escape_body",
+      "rewrite_relative_links",
+      "parse_skill_md",
+      "sanitize_yaml_string",
+      "derive_skill_meta",
+      "page_id",
+      "page_output_path"
+     ]
+    },
+    {
+     "path": "website/scripts/extract-skills.py",
+     "loc": 684,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_extract_overview",
+      "_docs_page_path",
+      "_install_command",
+      "_source_url",
+      "extract_local_skills",
+      "_label_for_github_identifier",
+      "extract_unified_index_skills",
+      "extract_legacy_cache_skills"
+     ]
+    },
+    {
+     "path": "website/scripts/generate-llms-txt.py",
+     "loc": 307,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "read_frontmatter",
+      "resolve_desc",
+      "emit_llms_index",
+      "emit_llms_full",
+      "main"
+     ]
+    },
+    {
+     "path": "website/scripts/extract-automation-blueprints.py",
+     "loc": 51,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "build_index",
+      "main"
+     ]
+    },
+    {
+     "path": "website/src/pages/skills/index.tsx",
+     "loc": 917,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "formatRelativeTime",
+      "highlightMatch",
+      "CopyButton",
+      "SkillCard",
+      "StatCard",
+      "buildSearchHaystack",
+      "SkillsDashboard"
+     ]
+    },
+    {
+     "path": "website/sidebars.ts",
+     "loc": 806,
+     "doc": "",
+     "entry": [],
+     "defs": []
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "cron",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "trajectory_compressor",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 1580,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "trajectory_compressor.py",
+     "loc": 1580,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_effective_temperature_for_model",
+      "TrajectoryCompressor",
+      "main"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    },
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "utils",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "batch_runner",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 1322,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "batch_runner.py",
+     "loc": 1322,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_normalize_tool_stats",
+      "_normalize_tool_error_counts",
+      "_extract_tool_stats",
+      "_extract_reasoning_stats",
+      "_process_single_prompt",
+      "_process_batch_worker",
+      "BatchRunner",
+      "main"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_bootstrap",
+     "weight": 1
+    },
+    {
+     "to": "model_tools",
+     "weight": 1
+    },
+    {
+     "to": "utils",
+     "weight": 1
+    },
+    {
+     "to": "run_agent",
+     "weight": 1
+    },
+    {
+     "to": "toolset_distributions",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "model_tools",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 1232,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "model_tools.py",
+     "loc": 1232,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "_get_tool_loop",
+      "_get_worker_loop",
+      "_run_async",
+      "_clear_tool_defs_cache",
+      "get_tool_definitions",
+      "_compute_tool_definitions",
+      "_resolve_active_context_length",
+      "_sanitize_tool_error"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "acp_adapter",
+     "weight": 1
+    },
+    {
+     "to": "toolsets",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "toolsets",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 907,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "toolsets.py",
+     "loc": 907,
+     "doc": "",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "get_toolset",
+      "resolve_toolset",
+      "resolve_multiple_toolsets",
+      "_get_plugin_toolset_names",
+      "_get_registry_toolset_aliases",
+      "get_all_toolsets",
+      "get_toolset_names",
+      "validate_toolset"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "gateway",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "mcp_serve",
+   "roleHint": "entry",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 898,
+   "langs": {
+    "python": 1
+   },
+   "doc": "Hermes MCP Server — expose messaging conversations as MCP tools.",
+   "topFiles": [
+    {
+     "path": "mcp_serve.py",
+     "loc": 898,
+     "doc": "Hermes MCP Server — expose messaging conversations as MCP tools.",
+     "entry": [
+      "framework:mcp(mcp)"
+     ],
+     "defs": [
+      "_get_sessions_dir",
+      "_get_session_db",
+      "_load_sessions_index",
+      "_load_channel_directory",
+      "_coerce_int",
+      "_extract_message_content",
+      "_extract_attachments",
+      "EventBridge"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "hermes_state",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "mini_swe_runner",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 732,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "mini_swe_runner.py",
+     "loc": 732,
+     "doc": "",
+     "entry": [
+      "__main__guard",
+      "def main()"
+     ],
+     "defs": [
+      "_effective_temperature_for_model",
+      "create_environment",
+      "MiniSWERunner",
+      "main"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "tools",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "hermes_constants",
+   "roleHint": "infra",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 665,
+   "langs": {
+    "python": 1
+   },
+   "doc": "Shared constants for Hermes Agent.",
+   "topFiles": [
+    {
+     "path": "hermes_constants.py",
+     "loc": 665,
+     "doc": "Shared constants for Hermes Agent.",
+     "entry": [],
+     "defs": [
+      "set_hermes_home_override",
+      "reset_hermes_home_override",
+      "get_hermes_home_override",
+      "_get_platform_default_hermes_home",
+      "get_hermes_home",
+      "get_default_hermes_root",
+      "_get_packaged_data_dir",
+      "get_optional_skills_dir"
+     ]
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "hermes_logging",
+   "roleHint": "infra",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 577,
+   "langs": {
+    "python": 1
+   },
+   "doc": "Centralized logging setup for Hermes Agent.",
+   "topFiles": [
+    {
+     "path": "hermes_logging.py",
+     "loc": 577,
+     "doc": "Centralized logging setup for Hermes Agent.",
+     "entry": [],
+     "defs": [
+      "_safe_stderr",
+      "set_session_context",
+      "clear_session_context",
+      "_install_session_record_factory",
+      "_ComponentFilter",
+      "setup_logging",
+      "setup_verbose_logging",
+      "_ManagedRotatingFileHandler"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "agent",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "utils",
+   "roleHint": "infra",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 452,
+   "langs": {
+    "python": 1
+   },
+   "doc": "Shared utility functions for hermes-agent.",
+   "topFiles": [
+    {
+     "path": "utils.py",
+     "loc": 452,
+     "doc": "Shared utility functions for hermes-agent.",
+     "entry": [],
+     "defs": [
+      "is_truthy_value",
+      "env_var_enabled",
+      "_preserve_file_mode",
+      "_restore_file_mode",
+      "atomic_replace",
+      "atomic_json_write",
+      "atomic_yaml_write",
+      "atomic_roundtrip_yaml_update"
+     ]
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "providers",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 2,
+   "loc": 410,
+   "langs": {
+    "python": 2
+   },
+   "doc": "Provider profile base class.",
+   "topFiles": [
+    {
+     "path": "providers/base.py",
+     "loc": 218,
+     "doc": "Provider profile base class.",
+     "entry": [],
+     "defs": [
+      "_profile_user_agent"
+     ]
+    },
+    {
+     "path": "providers/__init__.py",
+     "loc": 192,
+     "doc": "Provider module registry.",
+     "entry": [],
+     "defs": [
+      "register_provider",
+      "get_provider_profile",
+      "list_providers",
+      "_user_plugins_dir",
+      "_import_plugin_dir",
+      "_discover_providers"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    },
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "toolset_distributions",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 365,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "toolset_distributions.py",
+     "loc": 365,
+     "doc": "",
+     "entry": [
+      "__main__guard"
+     ],
+     "defs": [
+      "get_distribution",
+      "list_distributions",
+      "sample_toolsets_from_distribution",
+      "validate_distribution",
+      "print_distribution_info"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "toolsets",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "hermes_bootstrap",
+   "roleHint": "entry",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 130,
+   "langs": {
+    "python": 1
+   },
+   "doc": "Windows UTF-8 bootstrap for Hermes entry points.",
+   "topFiles": [
+    {
+     "path": "hermes_bootstrap.py",
+     "loc": 130,
+     "doc": "Windows UTF-8 bootstrap for Hermes entry points.",
+     "entry": [],
+     "defs": [
+      "apply_windows_utf8_bootstrap"
+     ]
+    }
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "hermes_time",
+   "roleHint": "infra",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 125,
+   "langs": {
+    "python": 1
+   },
+   "doc": "Timezone-aware clock for Hermes.",
+   "topFiles": [
+    {
+     "path": "hermes_time.py",
+     "loc": 125,
+     "doc": "Timezone-aware clock for Hermes.",
+     "entry": [],
+     "defs": [
+      "_resolve_timezone_name",
+      "_get_zoneinfo",
+      "get_timezone",
+      "reset_cache",
+      "now"
+     ]
+    }
+   ],
+   "dependsOn": [
+    {
+     "to": "hermes_constants",
+     "weight": 1
+    },
+    {
+     "to": "hermes_cli",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "id": "setup",
+   "roleHint": "service",
+   "isEntry": false,
+   "entryKind": null,
+   "fileCount": 1,
+   "loc": 88,
+   "langs": {
+    "python": 1
+   },
+   "doc": "",
+   "topFiles": [
+    {
+     "path": "setup.py",
+     "loc": 88,
+     "doc": "",
+     "entry": [],
+     "defs": [
+      "_source_tree_is_writable",
+      "_temporary_build_dir",
+      "_would_write_under_source",
+      "ReadOnlySourceBuild",
+      "ReadOnlySourceEggInfo",
+      "_data_file_tree"
+     ]
+    }
+   ],
+   "dependsOn": []
+  }
+ ],
+ "note": "這是 tree-sitter 結構掃描的精簡摘要，供第二階段語意理解使用；roleHint 只是依名稱粗猜，可被語意層覆寫。"
+}

@@ -1,0 +1,1023 @@
+{
+  "package": "agent",
+  "summary": "這個套件是 Hermes 代理的引擎室：驅動一輪對話從呼叫模型、派發工具到收尾，同時把十幾家不同 LLM 供應商抹平成同一套介面，並在背後處理失敗轉移、憑證輪換、脈絡壓縮、記憶與用量計費。",
+  "groups": [
+    {
+      "id": "loop",
+      "name": "對話迴圈與工具執行",
+      "role": "core"
+    },
+    {
+      "id": "providers",
+      "name": "供應商轉接層",
+      "role": "adapter"
+    },
+    {
+      "id": "resilience",
+      "name": "失敗轉移與憑證輪替",
+      "role": "reliability"
+    },
+    {
+      "id": "context",
+      "name": "脈絡壓縮與記憶提示",
+      "role": "context"
+    },
+    {
+      "id": "metering",
+      "name": "模型情報與用量計費",
+      "role": "metering"
+    },
+    {
+      "id": "io",
+      "name": "輸出輸入與輔助服務",
+      "role": "io"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "agent/context_compressor.py",
+      "label": "context_compressor.py",
+      "group": "context",
+      "responsibility": "長對話的自動壓縮器：自帶一個便宜的輔助模型客戶端，把中段對話摘要掉、保護頭尾脈絡，避免撞上脈絡視窗上限。",
+      "loc": 2509,
+      "defs": [
+        "_dedupe_append",
+        "_extract_tool_call_name_and_args",
+        "_extract_tool_call_id",
+        "_collect_path_mentions",
+        "_content_length_for_budget",
+        "_content_text_for_contains",
+        "_append_text_to_content",
+        "_strip_image_parts_from_parts"
+      ]
+    },
+    {
+      "id": "agent/prompt_builder.py",
+      "label": "prompt_builder.py",
+      "group": "context",
+      "responsibility": "系統提示的組裝工：身份、平台提示、技能索引、脈絡檔案都在這裡拼出來；還會先掃描 AGENTS.md／.cursorrules 等檔防提示注入。全為無狀態函式。",
+      "loc": 1799,
+      "defs": [
+        "_scan_context_content",
+        "_find_git_root",
+        "_find_hermes_md",
+        "_strip_yaml_frontmatter",
+        "format_steer_marker",
+        "_probe_remote_backend",
+        "_clear_backend_probe_cache",
+        "build_environment_hints"
+      ]
+    },
+    {
+      "id": "agent/conversation_compression.py",
+      "label": "conversation_compression.py",
+      "group": "context",
+      "responsibility": "壓縮流程的串接層：開機時探測壓縮模型可行性、重播警告、真正執行壓縮（切分 SQLite 會談、輪換 session_id、通知記憶提供者），以及圖片過大時的縮圖退路。",
+      "loc": 1019,
+      "defs": [
+        "_compression_lock_holder",
+        "check_compression_model_feasibility",
+        "replay_compression_warning",
+        "compress_context",
+        "try_shrink_image_parts_in_messages"
+      ]
+    },
+    {
+      "id": "agent/memory_manager.py",
+      "label": "memory_manager.py",
+      "group": "context",
+      "responsibility": "記憶提供者的統籌者：單一整合點，把系統提示注入、回合前預取、回合後同步等動作委派給註冊的記憶後端；同時只允許一個外部插件提供者。",
+      "loc": 950,
+      "defs": [
+        "memory_provider_tools_enabled",
+        "inject_memory_provider_tools",
+        "sanitize_context",
+        "StreamingContextScrubber",
+        "build_memory_context_block",
+        "MemoryManager"
+      ]
+    },
+    {
+      "id": "agent/skill_utils.py",
+      "label": "skill_utils.py",
+      "group": "context",
+      "responsibility": "技能中介資料的輕量工具：解析 frontmatter、判斷技能是否符合平台與環境、列出技能索引，刻意避開重依賴以利模組層匯入。",
+      "loc": 740,
+      "defs": [
+        "is_excluded_skill_path",
+        "is_skill_support_path",
+        "yaml_load",
+        "parse_frontmatter",
+        "skill_matches_platform",
+        "_detect_environment",
+        "skill_matches_environment",
+        "_raw_config_cache_clear"
+      ]
+    },
+    {
+      "id": "agent/coding_context.py",
+      "label": "coding_context.py",
+      "group": "context",
+      "responsibility": "判斷「現在是不是在寫程式」的單一決策點：把編碼姿態模型化為一個凍結的 RuntimeMode，供 CLI／TUI／桌面／ACP 各介面共用，不再各自重推。",
+      "loc": 739,
+      "defs": [
+        "_model_family",
+        "_edit_format_line",
+        "get_profile",
+        "_coding_mode",
+        "_resolve_cwd",
+        "_git_root",
+        "_home",
+        "_marker_root"
+      ]
+    },
+    {
+      "id": "agent/curator.py",
+      "label": "curator.py",
+      "group": "io",
+      "responsibility": "技能維護的背景策展者：閒置觸發（無 cron 守護行程）地分叉一個 AIAgent 去檢視自建技能，做生命週期轉換、釘選、封存、整併與修補。",
+      "loc": 1917,
+      "defs": [
+        "_strip_aux_credential",
+        "_ReviewRuntimeBinding",
+        "_state_file",
+        "_default_state",
+        "load_state",
+        "save_state",
+        "set_paused",
+        "is_paused"
+      ]
+    },
+    {
+      "id": "agent/display.py",
+      "label": "display.py",
+      "group": "io",
+      "responsibility": "CLI 呈現層：旋轉動畫、可愛表情、工具預覽格式化與差異上色。純顯示函式，無 AIAgent 依賴，供工具執行台做終端回饋。",
+      "loc": 1075,
+      "defs": [
+        "_diff_ansi",
+        "_diff_dim",
+        "_diff_file",
+        "_diff_hunk",
+        "_diff_minus",
+        "_diff_plus",
+        "set_tool_preview_max_len",
+        "get_tool_preview_max_len"
+      ]
+    },
+    {
+      "id": "agent/plugin_llm.py",
+      "label": "plugin_llm.py",
+      "group": "io",
+      "responsibility": "給受信任插件用的 LLM 門面：讓插件能用宿主擁有的憑證做自己的模型呼叫（改寫工具錯誤、翻譯入站文字、摘要貼上內容等），含信任政策檢查。",
+      "loc": 1047,
+      "defs": [
+        "_normalize_ref",
+        "_coerce_allowlist",
+        "_resolve_trust_policy",
+        "PluginLlmTrustError",
+        "_check_overrides",
+        "_normalize_input_block",
+        "_build_structured_messages",
+        "_strip_code_fences"
+      ]
+    },
+    {
+      "id": "agent/lsp/servers.py",
+      "label": "servers.py",
+      "group": "io",
+      "responsibility": "各語言 LSP 伺服器的定義登錄：每個 ServerDef 知道怎麼依副檔名比對檔案、解析專案根、組出生成指令與初始化選項。",
+      "loc": 1041,
+      "defs": [
+        "_file_ext_or_basename",
+        "_which",
+        "_root_or_workspace",
+        "_spawn_pyright",
+        "_detect_python",
+        "_spawn_typescript",
+        "_spawn_gopls",
+        "_spawn_rust_analyzer"
+      ]
+    },
+    {
+      "id": "agent/lsp/client.py",
+      "label": "client.py",
+      "group": "io",
+      "responsibility": "非同步 LSP 客戶端：對應一個 (語言伺服器, 工作區) 對，擁有子行程、驅動 JSON-RPC、做文件同步並等待診斷訊息。",
+      "loc": 944,
+      "defs": [
+        "file_uri",
+        "uri_to_path",
+        "_end_position",
+        "LSPClient",
+        "_dedupe",
+        "_diagnostic_key"
+      ]
+    },
+    {
+      "id": "agent/shell_hooks.py",
+      "label": "shell_hooks.py",
+      "group": "io",
+      "responsibility": "Shell 腳本掛鉤橋接：讀 cli-config.yaml 的 hooks 區塊，首次使用某 (事件, 指令) 對時徵詢同意，再把回呼註冊到既有的插件掛鉤管理器，呼叫點零改動。",
+      "loc": 900,
+      "defs": [
+        "register_from_config",
+        "iter_configured_hooks",
+        "reset_for_tests",
+        "_parse_hooks_block",
+        "_parse_single_entry",
+        "_spawn",
+        "_make_callback",
+        "_serialize_payload"
+      ]
+    },
+    {
+      "id": "agent/background_review.py",
+      "label": "background_review.py",
+      "group": "io",
+      "responsibility": "回合後的背景記憶／技能審查：分叉一個守護執行緒，在複製的 AIAgent 裡重播對話，自問「有沒有該存的技能或記憶」，寫入不碰主對話與快取。",
+      "loc": 736,
+      "defs": [
+        "summarize_background_review_actions",
+        "build_memory_write_metadata",
+        "_run_review_in_thread",
+        "spawn_background_review_thread"
+      ]
+    },
+    {
+      "id": "agent/curator_backup.py",
+      "label": "curator_backup.py",
+      "group": "io",
+      "responsibility": "策展者的快照與回滾：每次會動到技能的策展前，先把 ~/.hermes/skills/ 打包成 tar.gz 快照，回滾時連回滾本身都可再撤銷。",
+      "loc": 712,
+      "defs": [
+        "_backups_dir",
+        "_skills_dir",
+        "_cron_jobs_file",
+        "_backup_cron_jobs_into",
+        "_utc_id",
+        "_load_config",
+        "is_enabled",
+        "get_keep"
+      ]
+    },
+    {
+      "id": "agent/secret_sources/bitwarden.py",
+      "label": "bitwarden.py",
+      "group": "io",
+      "responsibility": "Bitwarden Secrets Manager 整合：開機時用 bws CLI 從保險庫拉 API 金鑰，避免明文存在 .env；bws 二進位首次使用時自動下載並驗 SHA-256。",
+      "loc": 693,
+      "defs": [
+        "_disk_cache_path",
+        "_cache_key_str",
+        "_read_disk_cache",
+        "_write_disk_cache",
+        "_hermes_bin_dir",
+        "find_bws",
+        "_platform_binary_name",
+        "_platform_asset_name"
+      ]
+    },
+    {
+      "id": "agent/lsp/manager.py",
+      "label": "manager.py",
+      "group": "io",
+      "responsibility": "LSP 服務層：在背景執行緒跑單一 asyncio 事件迴圈，當同步的檔案操作層與非同步 LSP 客戶端之間的橋；每個 (伺服器, 工作區) 各一個客戶端並惰性生成。",
+      "loc": 640,
+      "defs": [
+        "_BackgroundLoop",
+        "LSPService",
+        "_diag_key"
+      ]
+    },
+    {
+      "id": "agent/conversation_loop.py",
+      "label": "conversation_loop.py",
+      "group": "loop",
+      "responsibility": "整個套件的心臟：把一輪使用者對話從頭跑到尾——呼叫模型、派發工具、重試、失敗轉移、壓縮脈絡、收尾掛鉤。約 3900 行的單一巨型函式 run_conversation。",
+      "loc": 4562,
+      "defs": [
+        "_image_error_max_dimension",
+        "_ollama_context_limit_error",
+        "_ra",
+        "_nous_entitlement_message",
+        "_print_nous_entitlement_guidance",
+        "_is_nous_inference_route",
+        "_billing_or_entitlement_message",
+        "_print_billing_or_entitlement_guidance"
+      ]
+    },
+    {
+      "id": "agent/chat_completion_helpers.py",
+      "label": "chat_completion_helpers.py",
+      "group": "loop",
+      "responsibility": "Chat Completions 路徑的輔助層：組請求參數、發非串流 API 呼叫、把回應 materialize 成助理訊息、啟動供應商備援、做每輪資源清理。",
+      "loc": 2716,
+      "defs": [
+        "_ra",
+        "estimate_request_context_tokens",
+        "_is_openai_codex_backend",
+        "_env_float",
+        "interruptible_api_call",
+        "build_api_kwargs",
+        "build_assistant_message",
+        "rewrite_prompt_model_identity"
+      ]
+    },
+    {
+      "id": "agent/agent_runtime_helpers.py",
+      "label": "agent_runtime_helpers.py",
+      "group": "loop",
+      "responsibility": "對話迴圈的雜役工具箱：修復壞掉的訊息序列與工具參數、抽取推理欄位、輪換憑證池、重建供應商連線、計算 Anthropic 快取斷點。",
+      "loc": 2626,
+      "defs": [
+        "_ra",
+        "agent_runtime_owns_post_tool_hook",
+        "convert_to_trajectory_format",
+        "sanitize_tool_call_arguments",
+        "repair_message_sequence",
+        "repair_message_sequence_with_cursor",
+        "strip_think_blocks",
+        "recover_with_credential_pool"
+      ]
+    },
+    {
+      "id": "agent/agent_init.py",
+      "label": "agent_init.py",
+      "group": "loop",
+      "responsibility": "AIAgent 的建構流程：六十多個參數的初始化、供應商自動偵測、憑證解析、脈絡引擎與記憶啟動，全部搬到這個 init_agent 函式。",
+      "loc": 1771,
+      "defs": [
+        "_ra",
+        "_build_codex_gpt55_autoraise_notice",
+        "_normalized_custom_base_url",
+        "_custom_provider_model_matches",
+        "_custom_provider_extra_body_for_agent",
+        "_merge_custom_provider_extra_body",
+        "init_agent"
+      ]
+    },
+    {
+      "id": "agent/tool_executor.py",
+      "label": "tool_executor.py",
+      "group": "loop",
+      "responsibility": "工具呼叫的執行台。模型決定要用哪些工具後，這裡負責真的去跑（支援循序與並行），收回結果、處理取消，再把結果包成訊息餵回模型。",
+      "loc": 1443,
+      "defs": [
+        "_ra",
+        "_emit_terminal_post_tool_call",
+        "_cancelled_tool_result",
+        "_emit_cancelled_terminal_post_tool_call",
+        "_tool_search_scoped_names",
+        "_apply_tool_request_middleware_for_agent",
+        "_run_agent_tool_execution_middleware",
+        "execute_tool_calls_concurrent"
+      ]
+    },
+    {
+      "id": "agent/codex_runtime.py",
+      "label": "codex_runtime.py",
+      "group": "loop",
+      "responsibility": "OpenAI Codex 專屬的執行期：驅動 codex app-server 子行程的一輪對話，或串流 Codex Responses API，含初始建立失敗時的退路。",
+      "loc": 688,
+      "defs": [
+        "_coerce_usage_int",
+        "_record_codex_app_server_usage",
+        "run_codex_app_server_turn",
+        "_event_field",
+        "_raise_stream_error",
+        "_consume_codex_event_stream",
+        "run_codex_stream",
+        "run_codex_create_stream_fallback"
+      ]
+    },
+    {
+      "id": "agent/model_metadata.py",
+      "label": "model_metadata.py",
+      "group": "metering",
+      "responsibility": "模型情報與 token 估算的純工具：解析脈絡視窗長度、估算訊息 token、從供應商錯誤反推可用輸出量，並做磁碟快取。無 AIAgent 依賴。",
+      "loc": 2091,
+      "defs": [
+        "_resolve_requests_verify",
+        "_strip_provider_prefix",
+        "_get_model_metadata_cache_path",
+        "_model_metadata_disk_cache_age_seconds",
+        "_load_model_metadata_disk_cache",
+        "_save_model_metadata_disk_cache",
+        "grok_supports_reasoning_effort",
+        "_normalize_base_url"
+      ]
+    },
+    {
+      "id": "agent/insights.py",
+      "label": "insights.py",
+      "group": "metering",
+      "responsibility": "會談洞察引擎：從 SQLite 狀態庫分析歷史會談，產出 token 消耗、成本估算、工具使用模式、活動趨勢與模型／平台分佈報表。",
+      "loc": 922,
+      "defs": [
+        "_estimate_cost",
+        "_bar_chart",
+        "InsightsEngine"
+      ]
+    },
+    {
+      "id": "agent/usage_pricing.py",
+      "label": "usage_pricing.py",
+      "group": "metering",
+      "responsibility": "用量與計費的計算核心：把各家回傳的 usage 正規化、查定價、結算成本與計費路由，供對話迴圈與洞察報表使用。",
+      "loc": 909,
+      "defs": [
+        "_to_decimal",
+        "_to_int",
+        "resolve_billing_route",
+        "_normalize_anthropic_model_name",
+        "_lookup_official_docs_pricing",
+        "_openrouter_pricing_entry",
+        "_pricing_entry_from_metadata",
+        "get_pricing_entry"
+      ]
+    },
+    {
+      "id": "agent/credits_tracker.py",
+      "label": "credits_tracker.py",
+      "group": "metering",
+      "responsibility": "Nous 推論 API 的點數追蹤器：解析 x-nous-credits-* 標頭成驗證過的狀態，偵測點數耗盡與訂閱上限，並做一次性警告閘控。",
+      "loc": 795,
+      "defs": [
+        "_safe_int",
+        "_validate_usd",
+        "is_free_tier_model",
+        "evaluate_credits_notices",
+        "parse_credits_headers",
+        "dev_fixture_credits_state",
+        "_credits_state_from_account",
+        "_hydrate_seed_state"
+      ]
+    },
+    {
+      "id": "agent/models_dev.py",
+      "label": "models_dev.py",
+      "group": "metering",
+      "responsibility": "models.dev 註冊庫整合：抓取四千多個模型、上百家供應商的中介資料（脈絡視窗、定價、能力旗標），採離線優先的快照→磁碟快取→網路抓取順序。",
+      "loc": 726,
+      "defs": [
+        "_get_cache_path",
+        "_load_disk_cache",
+        "_disk_cache_age_seconds",
+        "_save_disk_cache",
+        "fetch_models_dev",
+        "lookup_models_dev_context",
+        "_extract_context",
+        "_get_provider_models"
+      ]
+    },
+    {
+      "id": "agent/account_usage.py",
+      "label": "account_usage.py",
+      "group": "metering",
+      "responsibility": "帳戶用量檢視：呼叫 Anthropic／Codex 的官方端點，渲染出帳戶剩餘額度與重置時間的文字列，也組 Nous 點數快照。",
+      "loc": 639,
+      "defs": [
+        "_utc_now",
+        "_title_case_slug",
+        "_parse_dt",
+        "_format_reset",
+        "render_account_usage_lines",
+        "_fmt_usd",
+        "_is_finite_num",
+        "build_nous_credits_snapshot"
+      ]
+    },
+    {
+      "id": "agent/auxiliary_client.py",
+      "label": "auxiliary_client.py",
+      "group": "providers",
+      "responsibility": "副任務的統一客戶端路由器：脈絡壓縮、會談搜尋、網頁擷取、視覺分析都靠它挑出當下最好的後端，並在 402 或額度耗盡時自動換下一家供應商。",
+      "loc": 6121,
+      "defs": [
+        "_load_openai_cls",
+        "_OpenAIProxy",
+        "_aux_interrupt_protected",
+        "_safe_isinstance",
+        "_extract_url_query_params",
+        "_normalize_aux_provider",
+        "_is_kimi_model",
+        "_is_arcee_trinity_thinking"
+      ]
+    },
+    {
+      "id": "agent/anthropic_adapter.py",
+      "label": "anthropic_adapter.py",
+      "group": "providers",
+      "responsibility": "Anthropic Messages API 轉接器：把內部 OpenAI 風格訊息翻成 Anthropic 格式，處理 API key／OAuth／Claude Code 三種認證。",
+      "loc": 2591,
+      "defs": [
+        "_get_anthropic_sdk",
+        "_is_claude_model",
+        "_get_anthropic_max_output",
+        "_resolve_positive_anthropic_max_tokens",
+        "_resolve_anthropic_messages_max_tokens",
+        "_supports_adaptive_thinking",
+        "_supports_xhigh_effort",
+        "_forbids_sampling_params"
+      ]
+    },
+    {
+      "id": "agent/bedrock_adapter.py",
+      "label": "bedrock_adapter.py",
+      "group": "providers",
+      "responsibility": "AWS Bedrock Converse API 轉接器：用 boto3 直接打 AWS，走 IAM 憑證鏈，支援跨區推論設定檔與 Guardrails。",
+      "loc": 1343,
+      "defs": [
+        "_require_boto3",
+        "_get_bedrock_runtime_client",
+        "_get_bedrock_control_client",
+        "reset_client_cache",
+        "invalidate_runtime_client",
+        "_traceback_frames_modules",
+        "is_stale_connection_error",
+        "is_streaming_access_denied_error"
+      ]
+    },
+    {
+      "id": "agent/codex_responses_adapter.py",
+      "label": "codex_responses_adapter.py",
+      "group": "providers",
+      "responsibility": "Codex Responses API 的純格式轉換器：在內部訊息與 OpenAI Responses 格式之間互轉，無狀態。也供 xAI／GitHub Models 等相容端點使用。",
+      "loc": 1337,
+      "defs": [
+        "_classify_responses_issuer",
+        "_chat_content_to_responses_parts",
+        "_summarize_user_message_for_log",
+        "_deterministic_call_id",
+        "_split_responses_tool_id",
+        "_derive_responses_function_call_id",
+        "_responses_tools",
+        "_normalize_responses_message_status"
+      ]
+    },
+    {
+      "id": "agent/gemini_native_adapter.py",
+      "label": "gemini_native_adapter.py",
+      "group": "providers",
+      "responsibility": "Google AI Studio 原生 Gemini API 的相容門面：把 OpenAI 風格的 messages/tools 轉成 Gemini 的 generateContent 結構再轉回來。",
+      "loc": 1002,
+      "defs": [
+        "bare_gemini_model_id",
+        "is_native_gemini_base_url",
+        "probe_gemini_tier",
+        "is_free_tier_quota_error",
+        "GeminiAPIError",
+        "_coerce_content_to_text",
+        "_extract_multimodal_parts",
+        "_tool_call_extra_signature"
+      ]
+    },
+    {
+      "id": "agent/gemini_cloudcode_adapter.py",
+      "label": "gemini_cloudcode_adapter.py",
+      "group": "providers",
+      "responsibility": "Google Cloud Code Assist 後端的相容門面：讓 google-gemini-cli 供應商像普通 OpenAI 端點一樣使用，底層走 OAuth PKCE 打 cloudcode-pa。",
+      "loc": 910,
+      "defs": [
+        "_coerce_content_to_text",
+        "_translate_tool_call_to_gemini",
+        "_translate_tool_result_to_gemini",
+        "_build_gemini_contents",
+        "_translate_tools_to_gemini",
+        "_translate_tool_choice_to_gemini",
+        "_normalize_thinking_config",
+        "build_gemini_request"
+      ]
+    },
+    {
+      "id": "agent/transports/codex_app_server_session.py",
+      "label": "codex_app_server_session.py",
+      "group": "providers",
+      "responsibility": "Codex app-server 的單一會談轉接器：每個 Hermes 會談管一條 Codex thread，驅動 turn/start、消化串流通知、處理伺服器發起的核准請求。",
+      "loc": 877,
+      "defs": [
+        "_coerce_turn_input_text",
+        "_classify_oauth_failure",
+        "CodexAppServerSession",
+        "_apply_token_usage_notification",
+        "_approval_choice_to_codex_decision",
+        "_has_turn_aborted_marker",
+        "_get_hermes_version"
+      ]
+    },
+    {
+      "id": "agent/transports/chat_completions.py",
+      "label": "chat_completions.py",
+      "group": "providers",
+      "responsibility": "預設的 OpenAI Chat Completions 傳輸層：服務十六家 OpenAI 相容供應商，複雜度集中在依供應商調整 max_tokens／推理／溫度的 build_kwargs。",
+      "loc": 742,
+      "defs": [
+        "_build_gemini_thinking_config",
+        "_snake_case_gemini_thinking_config",
+        "_is_gemini_openai_compat_base_url",
+        "_model_consumes_thought_signature",
+        "ChatCompletionsTransport"
+      ]
+    },
+    {
+      "id": "agent/copilot_acp_client.py",
+      "label": "copilot_acp_client.py",
+      "group": "providers",
+      "responsibility": "GitHub Copilot ACP 伺服器的相容墊片：把整段對話當成單一 prompt 丟給 copilot --acp，收集文字片段再轉回 OpenAI 形狀。",
+      "loc": 680,
+      "defs": [
+        "_is_gh_copilot_deprecation_message",
+        "_resolve_command",
+        "_resolve_args",
+        "_resolve_home_dir",
+        "_build_subprocess_env",
+        "_jsonrpc_error",
+        "_permission_denied",
+        "_format_messages_as_prompt"
+      ]
+    },
+    {
+      "id": "agent/credential_pool.py",
+      "label": "credential_pool.py",
+      "group": "resilience",
+      "responsibility": "同一供應商多組憑證的持久化池：碰到 429 或額度耗盡時，依優先序與冷卻時間輪換到下一把可用的金鑰，讓對話不中斷。",
+      "loc": 2186,
+      "defs": [
+        "_load_config_safe",
+        "label_from_token",
+        "_next_priority",
+        "_is_manual_source",
+        "_exhausted_ttl",
+        "_parse_absolute_timestamp",
+        "_extract_retry_delay_seconds",
+        "_normalize_error_context"
+      ]
+    },
+    {
+      "id": "agent/error_classifier.py",
+      "label": "error_classifier.py",
+      "group": "resilience",
+      "responsibility": "API 錯誤的分類器：把各種失敗整理成一套分類，決定該重試、輪換憑證、改換供應商、壓縮脈絡還是直接放棄。是重試迴圈的決策大腦。",
+      "loc": 1366,
+      "defs": [
+        "FailoverReason",
+        "classify_api_error",
+        "_classify_by_status",
+        "_classify_402",
+        "_classify_400",
+        "_classify_by_error_code",
+        "_classify_by_message",
+        "_extract_status_code"
+      ]
+    },
+    {
+      "id": "agent/google_oauth.py",
+      "label": "google_oauth.py",
+      "group": "resilience",
+      "responsibility": "Gemini 供應商的 Google OAuth PKCE 流程：拿到的 access token 交給 cloudcode 轉接器使用，含 refresh-token 輪換與跨行程鎖。",
+      "loc": 1068,
+      "defs": [
+        "GoogleOAuthError",
+        "_credentials_path",
+        "_lock_path",
+        "_locate_gemini_cli_oauth_js",
+        "_scrape_client_credentials",
+        "_get_client_id",
+        "_get_client_secret",
+        "_require_client_id"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/error_classifier.py",
+      "kind": "uses",
+      "label": "判讀失敗原因",
+      "description": "對話迴圈每次 API 呼叫失敗，就交給 error_classifier 分類，依結果決定重試、換憑證、換供應商還是壓縮脈絡。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/model_metadata.py",
+      "kind": "uses",
+      "label": "估算脈絡用量",
+      "description": "迴圈在送出請求前用 model_metadata 估算訊息 token、查脈絡視窗上限，也從供應商錯誤反推真正的可用長度。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/usage_pricing.py",
+      "kind": "uses",
+      "label": "結算回合成本",
+      "description": "每輪結束後把回傳的 usage 交給 usage_pricing 正規化並換算成花費，供顯示與洞察用。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/credits_tracker.py",
+      "kind": "calls",
+      "label": "種下點數狀態",
+      "description": "會談開始時呼叫 credits_tracker 種下初始點數狀態，之後才能偵測 Nous 點數耗盡。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/memory_manager.py",
+      "kind": "calls",
+      "label": "取記憶脈絡",
+      "description": "迴圈呼叫 memory_manager 取回該注入系統提示的記憶脈絡區塊。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/prompt_builder.py",
+      "kind": "uses",
+      "label": "格式化操控標記",
+      "description": "迴圈用 prompt_builder 的 format_steer_marker 把使用者中途插入的操控指令格式化進對話。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/agent_runtime_helpers.py",
+      "kind": "calls",
+      "label": "修復訊息序列",
+      "description": "把可能違反交替規則的訊息序列交給 agent_runtime_helpers 修復後再送出。"
+    },
+    {
+      "from": "agent/conversation_loop.py",
+      "to": "agent/display.py",
+      "kind": "uses",
+      "label": "顯示等待動畫",
+      "description": "迴圈在等模型回應時用 display 的 KawaiiSpinner 顯示終端旋轉動畫。"
+    },
+    {
+      "from": "agent/tool_executor.py",
+      "to": "agent/display.py",
+      "kind": "uses",
+      "label": "渲染工具預覽",
+      "description": "工具執行台用 display 產生工具的可愛訊息、表情、預覽與失敗偵測，給終端即時回饋。"
+    },
+    {
+      "from": "agent/tool_executor.py",
+      "to": "agent/agent_runtime_helpers.py",
+      "kind": "calls",
+      "label": "判斷掛鉤歸屬",
+      "description": "執行工具前問 agent_runtime_helpers：這個工具是不是由 agent 層自己發 post-tool 掛鉤，避免重複觸發。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/credential_pool.py",
+      "kind": "calls",
+      "label": "輪換憑證池",
+      "description": "碰到 429／耗盡時呼叫 credential_pool 輪換到下一把可用金鑰，重建連線後重試。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/error_classifier.py",
+      "kind": "uses",
+      "label": "讀失敗分類",
+      "description": "用 error_classifier 的 FailoverReason 判斷該怎麼復原這次失敗。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/anthropic_adapter.py",
+      "kind": "calls",
+      "label": "建 Anthropic 連線",
+      "description": "需要走 Anthropic 時呼叫 anthropic_adapter 解析 token 並建出客戶端。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/chat_completion_helpers.py",
+      "kind": "calls",
+      "label": "改寫模型身份",
+      "description": "借 chat_completion_helpers 的工具改寫提示中的模型身份字串。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/copilot_acp_client.py",
+      "kind": "uses",
+      "label": "接 Copilot 後端",
+      "description": "需要 Copilot 供應商時引入 copilot_acp_client 的客戶端。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/gemini_cloudcode_adapter.py",
+      "kind": "uses",
+      "label": "接 Cloud Code 後端",
+      "description": "需要 google-gemini-cli 供應商時引入 gemini_cloudcode_adapter 的客戶端。"
+    },
+    {
+      "from": "agent/agent_runtime_helpers.py",
+      "to": "agent/gemini_native_adapter.py",
+      "kind": "uses",
+      "label": "接原生 Gemini 後端",
+      "description": "需要原生 Gemini 時引入 gemini_native_adapter 的客戶端並判斷 base_url。"
+    },
+    {
+      "from": "agent/chat_completion_helpers.py",
+      "to": "agent/bedrock_adapter.py",
+      "kind": "calls",
+      "label": "走 Bedrock 串流",
+      "description": "Chat Completions 路徑碰到 Bedrock 供應商時，改呼叫 bedrock_adapter 的 Converse 串流並正規化回應。"
+    },
+    {
+      "from": "agent/chat_completion_helpers.py",
+      "to": "agent/auxiliary_client.py",
+      "kind": "calls",
+      "label": "解析供應商客戶端",
+      "description": "用 auxiliary_client 解析出對應供應商的客戶端與固定溫度設定。"
+    },
+    {
+      "from": "agent/chat_completion_helpers.py",
+      "to": "agent/model_metadata.py",
+      "kind": "uses",
+      "label": "判斷本地端點",
+      "description": "用 model_metadata 判斷是不是本地端點、查脈絡長度。"
+    },
+    {
+      "from": "agent/agent_init.py",
+      "to": "agent/context_compressor.py",
+      "kind": "calls",
+      "label": "啟動壓縮器",
+      "description": "初始化時建立 ContextCompressor，讓這個會談具備自動壓縮能力。"
+    },
+    {
+      "from": "agent/agent_init.py",
+      "to": "agent/memory_manager.py",
+      "kind": "calls",
+      "label": "啟動記憶管理",
+      "description": "初始化時建立 MemoryManager、注入記憶工具與串流脈絡淨化器。"
+    },
+    {
+      "from": "agent/agent_init.py",
+      "to": "agent/model_metadata.py",
+      "kind": "calls",
+      "label": "抓模型情報",
+      "description": "初始化時抓取模型中介資料、查脈絡長度、必要時查 Ollama 的 num_ctx。"
+    },
+    {
+      "from": "agent/agent_init.py",
+      "to": "agent/auxiliary_client.py",
+      "kind": "calls",
+      "label": "解析供應商客戶端",
+      "description": "用 auxiliary_client 解析主供應商客戶端並組各家專屬的請求標頭。"
+    },
+    {
+      "from": "agent/auxiliary_client.py",
+      "to": "agent/anthropic_adapter.py",
+      "kind": "calls",
+      "label": "備援打 Anthropic",
+      "description": "副任務路由器在退路鏈中用 anthropic_adapter 建客戶端、發訊息。"
+    },
+    {
+      "from": "agent/auxiliary_client.py",
+      "to": "agent/credential_pool.py",
+      "kind": "calls",
+      "label": "載入憑證池",
+      "description": "用 credential_pool 載入可用憑證集合，供副任務輪換使用。"
+    },
+    {
+      "from": "agent/auxiliary_client.py",
+      "to": "agent/gemini_native_adapter.py",
+      "kind": "uses",
+      "label": "接原生 Gemini",
+      "description": "退路鏈中引入原生 Gemini 客戶端並判斷 base_url。"
+    },
+    {
+      "from": "agent/context_compressor.py",
+      "to": "agent/auxiliary_client.py",
+      "kind": "calls",
+      "label": "借輔助模型摘要",
+      "description": "壓縮器用 auxiliary_client 的 call_llm 把中段對話交給便宜的輔助模型做摘要。"
+    },
+    {
+      "from": "agent/context_compressor.py",
+      "to": "agent/model_metadata.py",
+      "kind": "uses",
+      "label": "估壓縮預算",
+      "description": "用 model_metadata 估算訊息 token 與脈絡上限，決定壓縮預算與保護範圍。"
+    },
+    {
+      "from": "agent/conversation_compression.py",
+      "to": "agent/model_metadata.py",
+      "kind": "uses",
+      "label": "檢查模型可行性",
+      "description": "用 model_metadata 檢查輔助壓縮模型的脈絡視窗是否裝得下壓縮門檻。"
+    },
+    {
+      "from": "agent/prompt_builder.py",
+      "to": "agent/skill_utils.py",
+      "kind": "calls",
+      "label": "讀技能索引",
+      "description": "組系統提示時呼叫 skill_utils 解析各技能的 frontmatter、條件與是否符合當前平台環境。"
+    },
+    {
+      "from": "agent/model_metadata.py",
+      "to": "agent/models_dev.py",
+      "kind": "calls",
+      "label": "查 models.dev",
+      "description": "查不到脈絡長度時向 models_dev 註冊庫查模型的脈絡視窗。"
+    },
+    {
+      "from": "agent/usage_pricing.py",
+      "to": "agent/model_metadata.py",
+      "kind": "calls",
+      "label": "抓定價情報",
+      "description": "計費時向 model_metadata 抓模型與端點的中介資料以取得單價。"
+    },
+    {
+      "from": "agent/insights.py",
+      "to": "agent/usage_pricing.py",
+      "kind": "calls",
+      "label": "估歷史成本",
+      "description": "洞察引擎用 usage_pricing 把歷史 usage 換算成成本與時長。"
+    },
+    {
+      "from": "agent/account_usage.py",
+      "to": "agent/anthropic_adapter.py",
+      "kind": "uses",
+      "label": "解析帳戶 token",
+      "description": "查帳戶用量時用 anthropic_adapter 解析 Anthropic token。"
+    },
+    {
+      "from": "agent/account_usage.py",
+      "to": "agent/credits_tracker.py",
+      "kind": "uses",
+      "label": "組點數快照",
+      "description": "借 credits_tracker 組出 Nous 點數狀態快照。"
+    },
+    {
+      "from": "agent/codex_runtime.py",
+      "to": "agent/transports/codex_app_server_session.py",
+      "kind": "calls",
+      "label": "驅動 Codex 會談",
+      "description": "Codex 執行期透過 codex_app_server_session 驅動 app-server 子行程的一輪對話。"
+    },
+    {
+      "from": "agent/codex_runtime.py",
+      "to": "agent/usage_pricing.py",
+      "kind": "uses",
+      "label": "結算 Codex 成本",
+      "description": "Codex 一輪結束後用 usage_pricing 換算用量成本。"
+    },
+    {
+      "from": "agent/transports/codex_app_server_session.py",
+      "to": "agent/codex_responses_adapter.py",
+      "kind": "uses",
+      "label": "格式化錯誤",
+      "description": "會談層用 codex_responses_adapter 把 Responses 錯誤格式化成可讀訊息。"
+    },
+    {
+      "from": "agent/transports/chat_completions.py",
+      "to": "agent/gemini_native_adapter.py",
+      "kind": "uses",
+      "label": "判斷 Gemini 端點",
+      "description": "用 gemini_native_adapter 判斷 base_url 是否為原生 Gemini，以調整思考設定。"
+    },
+    {
+      "from": "agent/credential_pool.py",
+      "to": "agent/anthropic_adapter.py",
+      "kind": "calls",
+      "label": "讀寫 Claude 憑證",
+      "description": "憑證池用 anthropic_adapter 讀寫 Claude Code 與 Hermes 的 OAuth 憑證、刷新 token。"
+    },
+    {
+      "from": "agent/bedrock_adapter.py",
+      "to": "agent/anthropic_adapter.py",
+      "kind": "uses",
+      "label": "查取樣限制",
+      "description": "Bedrock 轉接器用 anthropic_adapter 判斷模型是否禁用取樣參數。"
+    },
+    {
+      "from": "agent/codex_responses_adapter.py",
+      "to": "agent/prompt_builder.py",
+      "kind": "uses",
+      "label": "取預設身份",
+      "description": "格式轉換時引用 prompt_builder 的 DEFAULT_AGENT_IDENTITY 作為預設代理身份。"
+    },
+    {
+      "from": "agent/plugin_llm.py",
+      "to": "agent/auxiliary_client.py",
+      "kind": "calls",
+      "label": "代插件呼叫模型",
+      "description": "插件 LLM 門面透過 auxiliary_client 的 call_llm 代受信任插件發模型呼叫。"
+    },
+    {
+      "from": "agent/curator_backup.py",
+      "to": "agent/skill_utils.py",
+      "kind": "uses",
+      "label": "判斷排除路徑",
+      "description": "快照時用 skill_utils 判斷哪些技能路徑該排除在備份外。"
+    },
+    {
+      "from": "agent/lsp/manager.py",
+      "to": "agent/lsp/client.py",
+      "kind": "calls",
+      "label": "驅動 LSP 客戶端",
+      "description": "LSP 服務層在背景事件迴圈裡建立並驅動 lsp/client 的客戶端做診斷。"
+    },
+    {
+      "from": "agent/lsp/manager.py",
+      "to": "agent/lsp/servers.py",
+      "kind": "uses",
+      "label": "挑語言伺服器",
+      "description": "服務層用 lsp/servers 依檔案挑出該語言的伺服器定義與語言 id。"
+    }
+  ]
+}
