@@ -8,7 +8,7 @@
 
 | 白話 | 術語／英文 | 意思 |
 |---|---|---|
-| 設計共探器 | Design Companion | 本產品；住在 Claude Code 裡、對談優先的設計夥伴 |
+| 設計共探器 | Design Companion | 本產品；住在 Claude Code 裡、對談優先的設計夥伴。技能名 `jarvis`（2026-07-03 拍板，見 open-questions 決議 5） |
 | 意圖半 | Intent half | 反問式釐清「要做什麼」的姿態（產品顧問、副駕） |
 | 架構半 | Architecture half | 主動共同設計「系統長怎樣」的姿態（資深架構師夥伴） |
 | 交棒樞紐 | Handoff pivot | 在 System Capability 處問「要不要開始畫系統」，點頭才從意圖半轉架構半 |
