@@ -8,3 +8,6 @@ node_modules/
 
 # 測試與驗收的暫存產出
 out/
+
+# 佈署產物（真相源在 src/jarvis/，用 scripts/install-skill.* 重建）
+/.claude/skills/jarvis/
