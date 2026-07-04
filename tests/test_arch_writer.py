@@ -4,13 +4,16 @@
   1. 八份 P2 架構指引都存在，且五節齊全（H1 + 四個 H2）。
   2. 近似註記節寫明「無——原生型別畫得準」（八張全 native）。
   3. H1 標題格式與 catalog.json 中文名＋id 一字不差。
-  4. c4-container / c4-context / c4-component / deployment 的指引不存在（P3 範圍守住）。
-  5. architecture_md + 空 decisions/openChallenges → 兩節標題都在、佔位字樣正確。
-  6. openChallenges（一 answered 一未） → 未回應節只列未答那條、已回應節含 userResponse。
-  7. decisions 渲染格式：**title**：tradeoff。
-  8. 壞 severity → 整筆拒絕、不落盤任何檔案。
-  9. 重跑相同 update → 結果完全相同（冪等）。
-  10. mermaid 骨架逐一過 mmdlint（@pytest.mark.slow）。
+  4. architecture_md + 空 decisions/openChallenges → 兩節標題都在、佔位字樣正確。
+  5. openChallenges（一 answered 一未） → 未回應節只列未答那條、已回應節含 userResponse。
+  6. decisions 渲染格式：**title**：tradeoff。
+  7. 壞 severity → 整筆拒絕、不落盤任何檔案。
+  8. 重跑相同 update → 結果完全相同（冪等）。
+  9. mermaid 骨架逐一過 mmdlint（@pytest.mark.slow）。
+
+註：原「P3 指引不存在」守門測試（test_p3_guide_absent）已於 C-18 交付
+維運／C4 下鑽八張指引時功成身退移除——它守的是「P3 指引不得提前出現」，
+現在 P3 已到正確實作階段，指引的正向驗證改由 tests/test_ops_guides.py 負責。
 """
 from __future__ import annotations
 
@@ -47,14 +50,6 @@ ARCH_GUIDE_IDS = [
     "component",
     "dependency",
     "request-flow",
-]
-
-# P3 範圍的指引（這些不應存在於 diagram-guides/ 中）
-P3_GUIDE_IDS = [
-    "c4-container",
-    "c4-context",
-    "c4-component",
-    "deployment",
 ]
 
 # 固定四個 H2 節標題（加上 H1 共五節）
@@ -175,25 +170,7 @@ def test_title_matches_catalog(guide_id: str) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 5: P3 範圍的指引不存在（斷言缺席）
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("guide_id", P3_GUIDE_IDS)
-def test_p3_guide_absent(guide_id: str) -> None:
-    """c4-container / c4-context / c4-component / deployment 的指引不應在 P2 範圍內存在。
-
-    這些是 P3 的圖，C-13 不負責；用斷言確保 diagram-guides/ 不會提前出現這些指引。
-    """
-    path = GUIDES_DIR / f"{guide_id}.md"
-    assert not path.exists(), (
-        f"P3 圖的指引不應在 C-13（P2）範圍內存在：{path}\n"
-        f"（{guide_id} 是 P3 的圖，請移至正確的實作階段）"
-    )
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Test 6: architecture_md + 空 decisions/openChallenges → 兩節都在、佔位字樣正確
+# Test 5: architecture_md + 空 decisions/openChallenges → 兩節都在、佔位字樣正確
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -251,7 +228,7 @@ def test_architecture_md_without_decisions_and_challenges(tmp_path: Path) -> Non
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 7: openChallenges（一 answered 一未）→ 渲染正確分配
+# Test 6: openChallenges（一 answered 一未）→ 渲染正確分配
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -313,7 +290,7 @@ def test_architecture_md_with_mixed_challenges(tmp_path: Path) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 8: decisions 渲染格式
+# Test 7: decisions 渲染格式
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -347,7 +324,7 @@ def test_architecture_md_with_decisions(tmp_path: Path) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 9: 壞 severity → 整筆拒絕、不落盤任何檔案
+# Test 8: 壞 severity → 整筆拒絕、不落盤任何檔案
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -418,7 +395,7 @@ def test_bad_decision_missing_tradeoff_rejected(tmp_path: Path) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 10: 重跑相同 update → 結果完全相同（冪等）
+# Test 9: 重跑相同 update → 結果完全相同（冪等）
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -460,7 +437,7 @@ def test_architecture_md_idempotent(tmp_path: Path) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 11: 自由文字保留在 architecture.md 最前
+# Test 10: 自由文字保留在 architecture.md 最前
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -489,7 +466,7 @@ def test_architecture_md_free_text_preserved(tmp_path: Path) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Test 12 (slow): mermaid 骨架逐一過 mmdlint 真渲染
+# Test 11 (slow): mermaid 骨架逐一過 mmdlint 真渲染
 # ──────────────────────────────────────────────────────────────────────────────
 
 

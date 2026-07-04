@@ -55,6 +55,16 @@
     "alternatives": ["component"]
   },
   {
+    "when": {"phase": "arch_drilldown", "intentCategory": ["structure"]},
+    "primary": "c4-container",
+    "alternatives": ["c4-context", "c4-component"]
+  },
+  {
+    "when": {"phase": "arch_drilldown", "intentCategory": ["dependency"]},
+    "primary": "c4-component",
+    "alternatives": ["c4-code", "dependency"]
+  },
+  {
     "when": {"phase": "ops", "intentCategory": ["ops_concern"]},
     "primary": "deployment",
     "alternatives": ["scalability", "ha"]

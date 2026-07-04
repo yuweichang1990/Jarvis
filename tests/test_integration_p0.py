@@ -82,6 +82,29 @@ def test_router_p1_rules_cover_all_six_intent_diagrams() -> None:
             "value-stream", "capability-map"} <= reachable
 
 
+def test_router_p3_drilldown_and_ops_reachability() -> None:
+    """P3 覆蓋：C4 下鑽與維運圖能從真規則表端出來（network／c4-code 屬使用者點菜，不經路由器）。"""
+    cases = [
+        ({"phase": "arch_drilldown", "intentCategory": "structure"}, "c4-container"),
+        ({"phase": "arch_drilldown", "intentCategory": "dependency"}, "c4-component"),
+        ({"phase": "ops", "intentCategory": "ops_concern"}, "deployment"),
+    ]
+    reachable: set[str] = set()
+    for partial, expected_primary in cases:
+        signal = json.dumps({
+            **partial,
+            "axisMaturity": {"problemAndAudience": 0.9, "userFlow": 0.9, "businessValue": 0.9},
+        })
+        proc = _run("router.py", "--signal", signal)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(proc.stdout)
+        assert result["primary"]["id"] == expected_primary
+        reachable.add(result["primary"]["id"])
+        reachable.update(a["id"] for a in result["alternatives"])
+    assert {"c4-container", "c4-context", "c4-component", "c4-code",
+            "deployment", "scalability", "ha"} <= reachable
+
+
 def test_checker_violating_fixture_against_real_catalog() -> None:
     """回歸：violating fixture 的圖名必須與真目錄對得上，R1＋R3 恰好 2 條。"""
     proc = _run(
@@ -126,7 +149,8 @@ def test_stage_guide_default_base_dir() -> None:
 
 def test_all_intent_stages_have_stage_guides() -> None:
     """回歸（P1 驗收抽查發現）：意圖半三站都要有 StageGuide，禁區才會隨階段載入。"""
-    for stage in ("intent_open", "intent_clarify", "capability_split", "arch_design"):
+    for stage in ("intent_open", "intent_clarify", "capability_split",
+                  "arch_design", "arch_drilldown", "ops"):
         proc = _run("stage_guide.py", "--stage", stage)
         assert proc.returncode == 0, f"{stage}: {proc.stderr}"
         guide = json.loads(proc.stdout)
