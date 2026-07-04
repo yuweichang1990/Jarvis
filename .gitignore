@@ -3,8 +3,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Node（mmdc / mermaid-cli 與 P2.5 檢視器）
-node_modules/
+# Node（mmdc / mermaid-cli 與 P2.5 檢視器）——只忽略根目錄的；
+# tests/fixtures/sample-repo/node_modules 是 C-19 的測試誘餌，要入庫
+/node_modules/
 
 # 測試與驗收的暫存產出
 out/

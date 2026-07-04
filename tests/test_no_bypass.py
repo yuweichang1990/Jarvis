@@ -42,6 +42,7 @@ FREE_TEXT_ENTRY_MODULES: frozenset[str] = frozenset(
     {
         "rewrite.py",  # 手勢裡的 text／name 是使用者手寫／口述的自由文字
         "viewer_server.py",  # POST /api/format 收前端傳來的手寫／口述文字
+        "mcp_server.py",  # C-20：continue_dialogue 收 userText、format_diagram 收手勢文字
     }
 )
 
@@ -58,6 +59,7 @@ NO_FREE_TEXT_ENTRY_MODULES: frozenset[str] = frozenset(
         "check_transcript.py",  # 逐字稿檢查器（唯讀）
         "lib/schema.py",  # schema 驗證器 CLI：輸入是 JSON＋schema 名
         "challenge_gate.py",  # 輸入是 --severity 列舉值
+        "seed_scan.py",  # C-19 種子抽取：輸入是 repo 路徑（唯讀掃描），輸出推測草稿走 stdout，不進 LLM
     }
 )
 
