@@ -30,6 +30,14 @@
     </div>
   </header>
 
+  <!-- 斷線常駐橫幅：本機伺服器行程不在（fetch 連線層失敗）時掛出來，
+       連線恢復自動收掉。用常駐橫幅而不用 toast，因為 toast 3 秒就消失，
+       使用者看不到「該回終端機重啟伺服器」這個關鍵動作。 -->
+  <div id="conn-banner" class="conn-banner hidden" role="alert">
+    連不到本機檢視器伺服器——它可能已被關掉。請回終端機重新啟動：
+    <code>python .claude/skills/jarvis/scripts/viewer_server.py --dossier &lt;你的卷宗資料夾&gt;</code>
+  </div>
+
   <main id="stage">
     <aside id="gallery">
       <div class="gallery-head">圖清單</div>

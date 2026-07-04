@@ -173,4 +173,34 @@ select:hover { background: #2b3340; }
 }
 .toast.ok { background: #10261a; border-color: var(--accent-2); color: #d7ffe4; }
 
+/* 斷線常駐橫幅：浮在畫面頂端（不佔版面），連線恢復前一直掛著 */
+.conn-banner {
+  position: fixed;
+  z-index: 40;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(720px, 92vw);
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid #ff9f43;
+  background: #33200f;
+  color: #ffdfc0;
+  font-size: 13px;
+  line-height: 1.6;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.conn-banner code {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #1a1108;
+  color: #ffc078;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  user-select: all; /* 一點就全選，方便整行複製 */
+  word-break: break-all;
+}
+
 .hidden { display: none !important; }

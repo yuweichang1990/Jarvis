@@ -1,7 +1,7 @@
 // C-15 檢視器 E2E（驗收 8）——真的在畫布上畫、真的走 /api/format 接力、真的重繪。
 //
 // 白話導讀：
-//   這四條測試把「使用者拿筆在圖上亂畫」整段跑一遍。每一條都用真的滑鼠事件在
+//   這些測試把「使用者拿筆在圖上亂畫」整段跑一遍。每一條都用真的滑鼠事件在
 //   透明畫布（#ink）上畫，讓前端的幾何對位器把墨水算成「帶錨點手勢」，按「整理」
 //   送到本機伺服器，伺服器再交給改寫器→語法檢查→卷宗寫入器，最後把乾淨圖重畫回來。
 //
@@ -10,16 +10,30 @@
 //   ③ 在一條邊上劃叉 → delete（target=edge:App->Match）→ 重繪後那條邊消失。
 //   ④ 模糊筆畫       → 伺服器回問句、頁面浮出確認列；未確認前檔案一字不動，
 //                      按下確認才真的改。
+//   ⑤ 主題選色       → style/theme 手勢 → mmd 首行寫進 %%{init}%% 色票、
+//                      SVG 節點真的換色。
+//   ⑥ 換方向         → style/direction 手勢 → mmd 標頭方向真的切換（來回兩次）。
+//   ⑦ 組合不互毀     → 先換主題再畫新連線，mmd 同時保有色票與新邊。
+//   ⑧ 斷線 UX        → 伺服器行程不在（連線層失敗）→ 常駐橫幅浮出、含重啟指令；
+//                      連線恢復後橫幅自動收掉。
+//   ⑨ 未選圖護欄     → 沒選圖就動主題／方向／整理 → 白話 toast、且完全不打 API。
 //
 //   座標一律「當場量」：用前端自己的 Geometry.buildRegistry 讀出每個框／每條邊在
 //   畫面上的真實位置（client 座標），再據此送滑鼠事件，因此不寫死像素、不怕版面位移。
+//
+//   同一份 spec 跑兩條路徑：開發路徑（playwright.config.js，直接跑 src/）與
+//   佈署路徑（playwright.deployed.config.js，先 install-skill 再跑 .claude/skills/）。
+//   卷宗目錄由環境變數 JARVIS_E2E_DOSSIER 切換（佈署設定檔會設定它）。
 
 const fs = require("fs");
 const path = require("path");
 const { test, expect } = require("playwright/test");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const DOSSIER = path.join(REPO_ROOT, "out", "e2e-dossier");
+const DOSSIER = path.join(
+  REPO_ROOT,
+  process.env.JARVIS_E2E_DOSSIER || path.join("out", "e2e-dossier")
+);
 const FIXTURE = JSON.parse(
   fs.readFileSync(path.join(__dirname, "fixture-update.json"), "utf-8")
 );
@@ -124,6 +138,44 @@ async function captureFormatPayload(page, action) {
     action(),
   ]);
   return JSON.parse(req.postData());
+}
+
+// 用頁面內的 fetch 直接 GET /api/diagram，取回這張圖「落盤後」的 mmd 原文。
+async function fetchMmd(page, file) {
+  return page.evaluate(async (f) => {
+    const res = await fetch("/api/diagram?file=" + encodeURIComponent(f));
+    const data = await res.json();
+    return data.content;
+  }, file);
+}
+
+// 讀畫面上第一個節點形狀的實際填色（電腦算出來的 computed style）。
+async function nodeFill(page) {
+  return page.evaluate(() => {
+    const shape = document.querySelector(
+      "#diagram svg g.node rect, #diagram svg g.node path"
+    );
+    return shape ? getComputedStyle(shape).fill : null;
+  });
+}
+
+// 「沉穩」主題的節點主色 #dbe4ee，換算成 computed style 的 rgb 寫法。
+const CALM_FILL = "rgb(219, 228, 238)";
+// 「暖色」主題的節點主色 #fdebd0（⑦ 反向驗證用）。
+const WARM_FILL = "rgb(253, 235, 208)";
+
+// 等到畫面上節點的填色變成指定顏色（＝主題重繪完成的證據）。
+async function waitForNodeFill(page, rgb) {
+  await page.waitForFunction(
+    (want) => {
+      const shape = document.querySelector(
+        "#diagram svg g.node rect, #diagram svg g.node path"
+      );
+      return !!shape && getComputedStyle(shape).fill === want;
+    },
+    rgb,
+    { timeout: 60_000 }
+  );
 }
 
 // ── 每條測試前：把兩張圖還原成出廠內容、載入頁面、等第一張圖畫好 ────────────────
@@ -289,4 +341,207 @@ test("④ 模糊筆畫 → 回 question、浮出確認列；未確認前 mmd 不
   const after = fs.readFileSync(pairPath, "utf-8");
   expect(after).not.toBe(pristine);
   expect(after).toContain("Alpha --> Beta");
+});
+
+// ── ⑤ 主題選色 → style/theme 手勢 → init 色票落盤、SVG 真的換色 ─────────────────
+test("⑤ 下拉選「沉穩」 → style/theme 手勢 → mmd 首行含 %%{init 與 #dbe4ee、節點換色", async ({
+  page,
+}) => {
+  // 先記下換色前的節點填色（深色主題），待會要斷言「真的變了」
+  const fillBefore = await nodeFill(page);
+  expect(fillBefore).toBeTruthy();
+  expect(fillBefore).not.toBe(CALM_FILL);
+
+  // 從下拉選「沉穩」（value=calm），攔下送出的 payload
+  const payload = await captureFormatPayload(page, () =>
+    page.selectOption("#sel-theme", "calm")
+  );
+  expect(payload.gestures).toHaveLength(1);
+  const g = payload.gestures[0];
+  expect(g.kind).toBe("style");
+  expect(g.property).toBe("theme");
+  expect(g.value).toBe("calm");
+
+  // 重繪完成的證據：節點填色變成沉穩主題的主色 #dbe4ee
+  await waitForNodeFill(page, CALM_FILL);
+
+  // 落盤的證據：mmd 首行是本層代管的 init 行，帶著沉穩色票
+  const mmd = await fetchMmd(page, ARCH_FILE);
+  const firstLine = mmd.split("\n")[0];
+  expect(firstLine).toContain("%%{init");
+  expect(firstLine).toContain("#dbe4ee");
+});
+
+// ── ⑥ 換方向 → style/direction 手勢 → mmd 標頭真的切換（來回兩次）───────────────
+test("⑥ 按「⇄ 換方向」兩次 → 標頭 TD→LR→TB 都真的寫進 mmd", async ({ page }) => {
+  // 00-arch 出廠是 flowchart TD（直向）→ 第一次按會切成橫向 LR
+  let payload = await captureFormatPayload(page, () =>
+    page.locator("#btn-direction").click()
+  );
+  let g = payload.gestures[0];
+  expect(g.kind).toBe("style");
+  expect(g.property).toBe("direction");
+  expect(g.value).toBe("LR");
+
+  // 等成功 toast（它在重繪完成後才出現＝前端的 currentCode 已更新，可再按一次）
+  await expect(page.locator("#toast")).toContainText("已把整張圖改成橫向", {
+    timeout: 60_000,
+  });
+  let mmd = await fetchMmd(page, ARCH_FILE);
+  expect(mmd.split("\n")[0].trim()).toBe("flowchart LR");
+
+  // 再按一次：橫向 LR → 直向 TB
+  payload = await captureFormatPayload(page, () =>
+    page.locator("#btn-direction").click()
+  );
+  g = payload.gestures[0];
+  expect(g.property).toBe("direction");
+  expect(g.value).toBe("TB");
+
+  await expect(page.locator("#toast")).toContainText("已把整張圖改成直向", {
+    timeout: 60_000,
+  });
+  mmd = await fetchMmd(page, ARCH_FILE);
+  expect(mmd.split("\n")[0].trim()).toBe("flowchart TB");
+});
+
+// ── ⑦ 組合不互毀：先換主題，再畫一條新連線 → 色票與新邊同時保住 ─────────────────
+test("⑦ 先選主題再畫線整理 → mmd 同時保有 init 色票與新邊（樣式與結構互不清掉）", async ({
+  page,
+}) => {
+  // 第一步：換上沉穩主題，等重繪完成（節點換色）
+  await page.selectOption("#sel-theme", "calm");
+  await waitForNodeFill(page, CALM_FILL);
+  await page.waitForTimeout(300); // 讓覆蓋畫布跟著新版面重鋪（rAF 後）
+
+  // 第二步：在換色後的圖上畫一條 Notify→Data 的連線，按「整理」
+  const geo = await readGeom(page);
+  const from = geo.nodes["Notify"];
+  const to = geo.nodes["Data"];
+  await strokeThrough(page, [
+    { x: from.cx, y: from.cy },
+    { x: to.cx, y: to.cy },
+  ]);
+  const payload = await captureFormatPayload(page, () => clickFormat(page));
+  const connect = payload.gestures.find((x) => x.kind === "connect");
+  expect(connect, "payload 應含一個 connect 手勢").toBeTruthy();
+  expect(connect.from).toBe("Notify");
+  expect(connect.to).toBe("Data");
+
+  // 重繪後新邊存在，且主題色票沒有被結構改寫洗掉（畫面仍是沉穩色）
+  await waitForEdge(page, "Notify", "Data", true);
+  await waitForNodeFill(page, CALM_FILL);
+
+  // 落盤的 mmd 同時保有 init 色票（樣式）與新邊（結構）
+  const mmd = await fetchMmd(page, ARCH_FILE);
+  const firstLine = mmd.split("\n")[0];
+  expect(firstLine).toContain("%%{init");
+  expect(firstLine).toContain("#dbe4ee");
+  expect(mmd).toContain("Notify --> Data");
+
+  // ── 反向也要不互毀：先有結構改動（上面剛加的新邊），再換一次主題 ──
+  //    主題改寫只換 init 色票，不准把剛加進去的邊洗掉（結構→樣式方向）。
+  await page.selectOption("#sel-theme", "warm");
+  await waitForNodeFill(page, WARM_FILL); // 暖色主題重繪完成
+  const mmd2 = await fetchMmd(page, ARCH_FILE);
+  const firstLine2 = mmd2.split("\n")[0];
+  expect(firstLine2).toContain("%%{init");
+  expect(firstLine2).toContain("#fdebd0"); // 換成暖色色票
+  expect(firstLine2).not.toContain("#dbe4ee"); // 舊色票整組換掉、不殘留
+  expect(mmd2).toContain("Notify --> Data"); // 剛加的邊還在（沒被樣式改寫洗掉）
+});
+
+// ── ⑧ 斷線 UX：伺服器行程不在 → 常駐橫幅（含重啟指令）；恢復 → 自動收掉 ─────────
+test("⑧ 伺服器死亡（連線層失敗）→ 常駐橫幅浮出含重啟指令；恢復後橫幅消失", async ({
+  page,
+}) => {
+  const banner = page.locator("#conn-banner");
+  const toast = page.locator("#toast");
+  await expect(banner).toBeHidden();
+
+  // ── 先驗「另一種失敗」：伺服器活著、只是這件事辦不成（回 JSON error）──
+  //    這種要走 3 秒 toast、絕不能掛斷線橫幅（兩種失敗要分清楚）。
+  await page.route("**/api/format", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      body: JSON.stringify({ error: "測試用：伺服器回報的錯誤" }),
+    })
+  );
+  await page.selectOption("#sel-theme", "calm");
+  await expect(toast).toContainText("測試用：伺服器回報的錯誤");
+  await expect(banner).toBeHidden();
+  await page.unroute("**/api/format");
+
+  // ── 再模擬伺服器行程死亡：把 API 全部在連線層掐斷（fetch 會丟 TypeError，
+  //    和真實的「行程不在」同一種失敗），輪詢與操作都連不上。
+  await page.route("**/api/format", (route) => route.abort("connectionrefused"));
+  await page.route("**/api/diagram*", (route) => route.abort("connectionrefused"));
+
+  // 這時候選主題 → 送出失敗 → 常駐橫幅（不是 3 秒 toast）浮出
+  await page.selectOption("#sel-theme", "calm");
+  await expect(banner).toBeVisible({ timeout: 15_000 });
+  await expect(banner).toContainText("連不到本機檢視器伺服器");
+  // 橫幅要教使用者怎麼救回來：完整的重啟指令
+  await expect(banner).toContainText("viewer_server.py");
+  await expect(banner).toContainText("--dossier");
+
+  // 橫幅是「常駐」的：等超過一輪 toast 壽命（3.2 秒）仍然掛著
+  await page.waitForTimeout(3500);
+  await expect(banner).toBeVisible();
+
+  // 伺服器「復活」：解除攔截後**不做任何操作**——下一輪 2 秒輪詢成功，
+  // 橫幅要「自動」收掉、並補一句「連線恢復」toast（不是靠使用者再點一下才收）。
+  await page.unroute("**/api/format");
+  await page.unroute("**/api/diagram*");
+  await expect(banner).toBeHidden({ timeout: 10_000 });
+  await expect(toast).toContainText("連線恢復");
+
+  // 恢復後的操作也真的成功（圖真的換上主題色）
+  await page.selectOption("#sel-theme", "calm");
+  await waitForNodeFill(page, CALM_FILL);
+  await expect(banner).toBeHidden();
+});
+
+// ── ⑨ 未選圖護欄：沒選圖就動主題／方向／整理 → 白話提示、完全不打 API ───────────
+test("⑨ 未選圖就選主題 → toast「先從左邊選一張圖」且不發任何 /api/format 請求", async ({
+  page,
+}) => {
+  // 讓卷宗看起來是空的（回空清單）→ 前端不會自動選第一張圖
+  await page.route("**/api/diagrams", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      body: "[]",
+    })
+  );
+  await page.goto("/");
+  await expect(page.locator("#gallery-list .empty")).toHaveText(
+    "卷宗裡還沒有圖"
+  );
+
+  // 從這裡開始記錄所有 /api/format 請求——應該一個都沒有
+  const formatRequests = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/format")) formatRequests.push(r.url());
+  });
+
+  const toast = page.locator("#toast");
+
+  // 選主題 → 白話護欄
+  await page.selectOption("#sel-theme", "calm");
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveText("先從左邊選一張圖");
+
+  // 換方向、按整理也走同一個護欄
+  await page.locator("#btn-direction").click();
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveText("先從左邊選一張圖");
+  await page.locator("#btn-format").click();
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveText("先從左邊選一張圖");
+
+  // 稍候片刻再驗證：真的一個 /api/format 請求都沒有發出去
+  await page.waitForTimeout(500);
+  expect(formatRequests).toEqual([]);
 });

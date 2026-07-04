@@ -21,6 +21,7 @@
   const confirmBar = $("confirm-bar");
   const confirmText = $("confirm-text");
   const toast = $("toast");
+  const connBanner = $("conn-banner");
 
   // ── 狀態 ──────────────────────────────────────────────────────────────────
   let currentFile = null; // 目前這張圖的相對路徑
@@ -37,6 +38,43 @@
   const CONFIDENCE_THRESHOLD = 0.6;
   // 每 2 秒問一次伺服器「這張圖被外部（例如口述改圖的 CLI）改過了嗎」。
   const POLL_INTERVAL_MS = 2000;
+  // 輪詢連續「連線層」失敗達此次數才掛斷線橫幅（單次抖動不誤報）。
+  const POLL_FAIL_BANNER_THRESHOLD = 2;
+
+  // ── 斷線偵測與常駐橫幅 ────────────────────────────────────────────────────
+  // 白話：fetch 失敗要分兩種，處理方式完全不同——
+  //   (1) 連線層失敗：伺服器行程根本不在了（被關掉、當掉），瀏覽器只會丟一個
+  //       TypeError（訊息通常是「Failed to fetch」）。這種情況 3 秒就消失的 toast
+  //       幫不上忙，改掛一條「常駐橫幅」教使用者回終端機把伺服器重新啟動；
+  //       連線恢復（任何一次請求成功）就自動收掉橫幅、補一句「連線恢復」。
+  //   (2) 伺服器有回應但內容是錯誤（HTTP 4xx/5xx 或 JSON 裡帶 error）：
+  //       伺服器活著、只是這件事辦不成——照舊用 toast 顯示錯誤內容。
+  let connLost = false; // 斷線橫幅是否正掛著
+  let pollFailStreak = 0; // 輪詢「連線層」連續失敗次數（成功即歸零）
+
+  function isConnectionError(e) {
+    // fetch 只有在連不上（DNS／拒連／行程不在）時才以 TypeError reject；
+    // HTTP 4xx/5xx 是「正常 resolve」不會走到這裡，所以這個判別不會誤傷。
+    // 再比對訊息內容，免得程式其他地方丟的 TypeError 被誤認成斷線：
+    // Chromium「Failed to fetch」／Firefox「NetworkError…」／Safari「Load failed」。
+    return (
+      e instanceof TypeError &&
+      /fetch|network|load failed/i.test(e.message || "")
+    );
+  }
+
+  function noteConnLost() {
+    connLost = true;
+    connBanner.classList.remove("hidden");
+  }
+
+  function noteConnOk() {
+    pollFailStreak = 0;
+    if (!connLost) return;
+    connLost = false;
+    connBanner.classList.add("hidden");
+    showToast("連線恢復", true);
+  }
 
   if (window.mermaid) {
     window.mermaid.initialize({
@@ -54,14 +92,23 @@
   }
 
   // ── 圖清單 ────────────────────────────────────────────────────────────────
+  // 圖清單是否已成功載入。若這一步就失敗（例如載入途中伺服器剛好被關），
+  // currentFile 會一直是 null、原本的輪詢完全不會發請求——橫幅就永遠收不掉。
+  // 所以輪詢也要負責在這種狀態下重試 loadGallery，把畫面救回來。
+  let galleryLoaded = false;
+
   async function loadGallery() {
     try {
       const res = await fetch("/api/diagrams");
       const list = await res.json();
+      noteConnOk(); // 伺服器有回應＝連線活著；若斷線橫幅正掛著就收掉
+      galleryLoaded = true;
       renderGallery(list);
       if (list.length) selectDiagram(list[0].file);
     } catch (e) {
+      galleryLoaded = false;
       galleryList.innerHTML = '<div class="empty">載入圖清單失敗</div>';
+      if (isConnectionError(e)) noteConnLost();
     }
   }
 
@@ -113,9 +160,11 @@
     hideToast();
     try {
       const data = await fetchDiagram(file);
+      noteConnOk(); // 伺服器有回應＝連線活著；使用者操作成功就即時收掉橫幅
       currentMtime = data.mtime;
       await renderMermaid(data.content);
     } catch (e) {
+      if (isConnectionError(e)) noteConnLost();
       diagramEl.innerHTML =
         '<div class="placeholder">這張圖讀取或渲染失敗</div>';
       svgEl = null;
@@ -149,11 +198,26 @@
   let pollBusy = false; // 上一輪還沒問完就先不疊加
 
   async function pollCurrentDiagram() {
-    if (!currentFile || pollBusy || drawing) return; // 畫到一半不打斷
+    if (pollBusy || drawing) return; // 畫到一半不打斷
+    if (!currentFile) {
+      // 還沒有任何一張圖被選：唯一要救的是「圖清單那一步就失敗」的狀態
+      //（重試成功會自動選第一張圖、收掉斷線橫幅）；清單本來就是空的則不重抓，
+      // 免得每 2 秒重建清單按鈕、打斷使用者操作。
+      if (!galleryLoaded) {
+        pollBusy = true;
+        try {
+          await loadGallery();
+        } finally {
+          pollBusy = false;
+        }
+      }
+      return;
+    }
     pollBusy = true;
     const fileAtStart = currentFile;
     try {
       const data = await fetchDiagram(fileAtStart);
+      noteConnOk(); // 伺服器有回應＝連線活著；若斷線橫幅正掛著就收掉
       if (currentFile !== fileAtStart) return; // 途中使用者切了圖，這輪作廢
       if (currentMtime === null) {
         // 還沒有基準：可能是剛切圖（畫面正常），也可能是上次讀取／渲染失敗
@@ -184,6 +248,11 @@
     } catch (e) {
       // 抓不到或渲染失敗：本機伺服器可能正在寫檔或重啟。基準（currentMtime）
       // 沒推進，所以下一輪會自動重試；失敗也不會蓋掉畫面上原本的圖。
+      // 連線層失敗連續兩輪以上 → 大概不是抖動而是行程真的不在了，掛斷線橫幅。
+      if (isConnectionError(e)) {
+        pollFailStreak += 1;
+        if (pollFailStreak >= POLL_FAIL_BANNER_THRESHOLD) noteConnLost();
+      }
     } finally {
       pollBusy = false;
     }
@@ -353,7 +422,10 @@
   });
 
   async function submitFormat(forceConfident) {
-    if (!currentFile) return;
+    if (!currentFile) {
+      showToast("先從左邊選一張圖", false);
+      return;
+    }
     if (!pendingGestures.length) {
       showToast("還沒有可整理的手勢——先在圖上畫點什麼", false);
       return;
@@ -383,9 +455,12 @@
         body: JSON.stringify({ file: currentFile, gestures: pendingGestures }),
       });
       const data = await res.json();
-      handleFormatResult(data);
+      noteConnOk(); // 有回應＝連線活著（內容是不是錯誤交給 handleFormatResult 分流）
+      await handleFormatResult(data);
     } catch (e) {
-      showToast("送出失敗：" + e.message, false);
+      // 連線層失敗（行程不在）→ 常駐橫幅；其他失敗照舊 toast
+      if (isConnectionError(e)) noteConnLost();
+      else showToast("送出失敗：" + e.message, false);
     }
   }
 
@@ -433,7 +508,11 @@
   });
 
   async function sendStyle(property, value, okMessage) {
-    if (!currentFile || !svgEl) {
+    if (!currentFile) {
+      showToast("先從左邊選一張圖", false);
+      return;
+    }
+    if (!svgEl) {
       showToast("先等左邊的圖載入好，再調整版面", false);
       return;
     }
@@ -457,9 +536,12 @@
         }),
       });
       const data = await res.json();
+      noteConnOk(); // 有回應＝連線活著（內容是不是錯誤交給 handleFormatResult 分流）
       await handleFormatResult(data, okMessage);
     } catch (e) {
-      showToast("送出失敗：" + e.message, false);
+      // 連線層失敗（行程不在）→ 常駐橫幅；其他失敗照舊 toast
+      if (isConnectionError(e)) noteConnLost();
+      else showToast("送出失敗：" + e.message, false);
     }
   }
 
