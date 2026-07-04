@@ -12,3 +12,6 @@ out/
 
 # 佈署產物（真相源在 src/jarvis/，用 scripts/install-skill.* 重建）
 /.claude/skills/jarvis/
+
+# 實驗專用目錄（易用性測試、探索性資料——刻意不入庫）
+/experiments/
