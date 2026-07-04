@@ -58,8 +58,6 @@ except Exception:  # noqa: BLE001 - 任何匯入失敗都退回替身，保持�
         )
 
 
-# repo 根目錄（src/jarvis/scripts/viewer_server.py → 3 層上去），與 mmdlint 一致
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 # 前端靜態檔目錄：src/jarvis/viewer/
 _VIEWER_DIR = Path(__file__).resolve().parent.parent / "viewer"
 
@@ -81,27 +79,62 @@ class PathEscapeError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def find_mermaid_js() -> Path:
-    """在 repo 的 node_modules 找瀏覽器版 mermaid（mermaid.min.js）。
+def _mermaid_under(root: Path) -> Path | None:
+    """看 root 這一層底下的 node_modules 有沒有瀏覽器版 mermaid；沒有 → None。
 
-    先找標準位置 node_modules/mermaid/dist/mermaid.min.js，
-    再退回遞迴搜尋 node_modules/**/mermaid*/dist/mermaid.min.js。
-    都找不到 → raise RuntimeError（訊息講怎麼裝）。
+    先看標準位置 node_modules/mermaid/dist/mermaid.min.js，
+    再退回遞迴搜尋 node_modules/**/mermaid*/dist/mermaid.min.js
+    （涵蓋被別的套件夾帶、或安裝器擺放位置不同的情況）。
     """
-    canonical = _REPO_ROOT / "node_modules" / "mermaid" / "dist" / "mermaid.min.js"
+    node_modules = root / "node_modules"
+    if not node_modules.is_dir():
+        return None
+    canonical = node_modules / "mermaid" / "dist" / "mermaid.min.js"
     if canonical.is_file():
         return canonical
+    matches = sorted(node_modules.glob("**/mermaid*/dist/mermaid.min.js"))
+    return matches[0] if matches else None
 
-    matches = sorted(
-        _REPO_ROOT.glob("node_modules/**/mermaid*/dist/mermaid.min.js")
-    )
-    if matches:
-        return matches[0]
+
+def find_mermaid_js(
+    script_dir: Path | None = None, cwd: Path | None = None
+) -> Path:
+    """由近到遠找瀏覽器版 mermaid（mermaid.min.js）；找不到就把找過的地方講清楚。
+
+    白話：以前這裡假設「腳本一定放在 repo 的 src/jarvis/scripts/ 底下」，
+    直接往上跳三層當 repo 根。技能佈署到 .claude/skills/jarvis/ 之後這個假設
+    就錯了——會指到 .claude\\ 找不到其實已裝好的 mermaid，啟動必炸，錯誤訊息
+    還叫人 npm install（誤導）。現在改成兩條路徑逐層往上找（直到磁碟根）：
+      ① 腳本所在位置的每一層上層目錄；
+      ② 目前工作目錄（cwd）的每一層上層目錄——涵蓋「技能裝在家目錄、
+         人站在裝過 mermaid-cli 的專案裡執行」的正常用法。
+    每一層都檢查它底下的 node_modules。都找不到 → raise RuntimeError，
+    訊息列出找過的位置與兩種解法（不再誤導人去跑 npm install）。
+
+    script_dir／cwd 參數是給測試注入用的；平常不用帶，取預設值即可。
+    """
+    start_script = (script_dir or Path(__file__).parent).resolve()
+    start_cwd = (cwd or Path.cwd()).resolve()
+
+    seen: set[Path] = set()
+    for start in (start_script, start_cwd):
+        for candidate in (start, *start.parents):
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            found = _mermaid_under(candidate)
+            if found is not None:
+                return found
 
     raise RuntimeError(
-        "找不到瀏覽器版 mermaid（node_modules/mermaid/dist/mermaid.min.js）。\n"
-        "請在 repo 根目錄執行：npm install\n"
-        "（package.json 的相依樹已含 mermaid）"
+        "找不到瀏覽器版 mermaid（node_modules/**/mermaid*/dist/mermaid.min.js）。\n"
+        "已找過這些位置（每一層都檢查過它底下的 node_modules，一路找到磁碟根）：\n"
+        f"  ① 腳本所在位置：{start_script} 及其所有上層目錄\n"
+        f"  ② 目前工作目錄：{start_cwd} 及其所有上層目錄\n"
+        "兩種解法（擇一即可）：\n"
+        "  1. 換到「已裝過 mermaid-cli 的專案根目錄」再執行一次啟動指令\n"
+        "     （那裡的 node_modules 已內含 mermaid）。\n"
+        "  2. 在目前目錄補裝一份：npm i -D @mermaid-js/mermaid-cli"
     )
 
 
@@ -239,9 +272,6 @@ class _ViewerHandler(BaseHTTPRequestHandler):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self._send_bytes(status, body, "application/json; charset=utf-8")
 
-    def _send_text(self, status: int, text: str) -> None:
-        self._send_bytes(status, text.encode("utf-8"), "text/plain; charset=utf-8")
-
     # ── GET ─────────────────────────────────────────────────────────────────
 
     def do_GET(self) -> None:  # noqa: N802 - http.server 介面命名
@@ -303,8 +333,17 @@ class _ViewerHandler(BaseHTTPRequestHandler):
         if not target.is_file():
             self._send_json(404, {"error": f"找不到圖：{rel}"})
             return
-        # 回傳原始 mmd 文字（前端 fetch().text() 直接餵給 mermaid）
-        self._send_text(200, target.read_text(encoding="utf-8"))
+        # 回 JSON 信封：content 是 .mmd 原文，mtime 是檔案最後修改時間（秒）。
+        # 前端每 2 秒輪詢一次，靠 mtime 比對「圖有沒有被外部（口述改圖）改過」。
+        # 順序刻意「先取 mtime、再讀內容」：就算兩步之間檔案又被改，回應裡的
+        # mtime 只會偏舊，下一輪輪詢仍會察覺變化再抓一次，不會漏更新。
+        try:
+            mtime = target.stat().st_mtime
+            content = target.read_text(encoding="utf-8")
+        except OSError as exc:
+            self._send_json(404, {"error": f"讀取失敗：{exc}"})
+            return
+        self._send_json(200, {"file": rel, "content": content, "mtime": mtime})
 
     # ── POST ────────────────────────────────────────────────────────────────
 

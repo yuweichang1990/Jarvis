@@ -1,13 +1,17 @@
 """tests/test_viewer_server.py — C-15 自製檢視器伺服器 unit / 整合測試。
 
 白話：這支測試「不開瀏覽器」，只把伺服器起在一個隨機連接埠上，
-用 urllib 直接打 HTTP，驗證五件事：
+用 urllib 直接打 HTTP，驗證七件事：
   1. 路徑逃逸（想讀卷宗外的檔）一律 400，讀不到。
   2. POST /api/format 走「改寫器 → 語法檢查 → 卷宗寫入」這條接力線；
      用 monkeypatch 把改寫器換成回固定值，驗證管線有把結果一路傳到底。
   3. 語法檢查（lint）失敗時，絕不落盤（檔案內容不變）。
   4. 改寫器若回一句確認問句（question），伺服器原封不動轉回前端（passthrough）。
   5. /vendor/mermaid.js 能成功供應瀏覽器版 mermaid。
+  6. mermaid 的尋找邏輯不再假設「腳本一定放在 repo 裡」：從腳本位置與 cwd
+     兩條路徑逐層往上找 node_modules；都找不到時錯誤訊息要列出找過的位置
+     與兩種解法（易用性測試場次 5 Momo #3 的斷路 bug）。
+  7. GET /api/diagram 回 JSON（content＋mtime），前端靠 mtime 輪詢偵測外部改圖。
 
 遵循 TDD：先寫這些測試（紅），再實作 viewer_server.py（綠）。
 前端 HTML/JS 的互動行為由另一支 Playwright E2E 驗，不在此檔範圍。
@@ -15,7 +19,9 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
+import time
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
@@ -180,12 +186,16 @@ class TestDiagramListing:
         assert "近似" in (bridge.get("approxNote") or "")
 
     def test_get_diagram_returns_mmd_content(self, dossier: Path) -> None:
+        """回 JSON 信封：content 是 .mmd 原文，供前端餵給 mermaid。"""
         with running_server(dossier) as base:
-            status, body, _ct = _get(
+            status, body, ct = _get(
                 base + "/api/diagram?file=diagrams/00-bridge.mmd"
             )
         assert status == 200
-        assert "flowchart" in body.decode("utf-8")
+        assert "application/json" in ct.lower()
+        data = json.loads(body.decode("utf-8"))
+        assert data["file"] == "diagrams/00-bridge.mmd"
+        assert "flowchart" in data["content"]
 
 
 # ---------------------------------------------------------------------------
@@ -290,6 +300,104 @@ class TestFormatPipeline:
                 {"file": "diagrams/00-bridge.mmd", "gestures": [], "text": dirty},
             )
         assert seen["clean_text"] == "信任模組", "改寫器應拿到清洗後（去控制字元）的文字"
+
+
+# ---------------------------------------------------------------------------
+# 3.5 /api/diagram 的 mtime 欄位（前端輪詢「圖被外部改了沒」的依據）
+# ---------------------------------------------------------------------------
+
+
+class TestDiagramMtime:
+    _URL = "/api/diagram?file=diagrams/00-bridge.mmd"
+
+    def test_response_carries_numeric_mtime(self, dossier: Path) -> None:
+        """回應要帶 mtime（檔案最後修改時間，秒），前端拿它比對新舊。"""
+        with running_server(dossier) as base:
+            status, body, _ct = _get(base + self._URL)
+        assert status == 200
+        data = json.loads(body.decode("utf-8"))
+        assert isinstance(data.get("mtime"), (int, float))
+        assert data["mtime"] > 0
+
+    def test_mtime_changes_after_external_edit(self, dossier: Path) -> None:
+        """外部 CLI 改了檔（模擬口述改圖）→ 再問一次 /api/diagram，mtime 要不同。"""
+        target = dossier / "diagrams" / "00-bridge.mmd"
+        with running_server(dossier) as base:
+            _s, body1, _ = _get(base + self._URL)
+            m1 = json.loads(body1.decode("utf-8"))["mtime"]
+            # 模擬外部改圖：改內容並把 mtime 往後撥 5 秒（避免檔案系統時間解析度造成同值）
+            target.write_text(_BRIDGE_MMD + "  c1 --> g1\n", encoding="utf-8")
+            os.utime(target, (time.time(), m1 + 5))
+            _s, body2, _ = _get(base + self._URL)
+            data2 = json.loads(body2.decode("utf-8"))
+        assert data2["mtime"] != m1
+        assert "c1 --> g1" in data2["content"]
+
+
+# ---------------------------------------------------------------------------
+# 3.6 mermaid 尋找邏輯（Momo #3：技能佈署後不能假設「腳本在 repo 裡」）
+# ---------------------------------------------------------------------------
+
+
+def _plant_mermaid(root: Path) -> Path:
+    """在 root 底下種一個假的瀏覽器版 mermaid（標準位置），回傳該檔路徑。"""
+    p = root / "node_modules" / "mermaid" / "dist" / "mermaid.min.js"
+    p.parent.mkdir(parents=True)
+    p.write_text("/* fake mermaid */\nvar mermaid={};\n", encoding="utf-8")
+    return p
+
+
+class TestFindMermaidJs:
+    def test_walks_up_from_script_dir(self, tmp_path: Path) -> None:
+        """情境①：腳本位置的上層有 node_modules → 逐層往上要找得到。"""
+        proj = tmp_path / "proj"
+        planted = _plant_mermaid(proj)
+        script_dir = proj / "tools" / "deep" / "scripts"  # 腳本埋在專案的深層
+        script_dir.mkdir(parents=True)
+        unrelated_cwd = tmp_path / "elsewhere"
+        unrelated_cwd.mkdir()
+
+        found = viewer_server.find_mermaid_js(
+            script_dir=script_dir, cwd=unrelated_cwd
+        )
+        assert found == planted
+
+    def test_walks_up_from_cwd_when_script_dir_has_none(
+        self, tmp_path: Path
+    ) -> None:
+        """情境②（Momo 的實況）：腳本佈署在 .claude/skills/jarvis/ 底下（那裡沒有
+        node_modules），但使用者是「站在裝過 mermaid-cli 的專案裡」執行的 →
+        要能沿 cwd 往上找到專案根的 mermaid。"""
+        skill_scripts = tmp_path / "home" / ".claude" / "skills" / "jarvis" / "scripts"
+        skill_scripts.mkdir(parents=True)
+        proj = tmp_path / "proj"
+        planted = _plant_mermaid(proj)
+        cwd = proj / "sub" / "dir"  # 在專案的子目錄執行也要能往上找到
+        cwd.mkdir(parents=True)
+
+        found = viewer_server.find_mermaid_js(script_dir=skill_scripts, cwd=cwd)
+        assert found == planted
+
+    def test_missing_everywhere_message_lists_locations_and_two_fixes(
+        self, tmp_path: Path
+    ) -> None:
+        """情境③：兩條路徑都找不到 → 錯誤訊息要（a）列出從哪裡找起、
+        （b）給兩種解法：換到裝過 mermaid-cli 的專案根執行，或
+        npm i -D @mermaid-js/mermaid-cli。不准再誤導人去跑 npm install。"""
+        script_dir = tmp_path / "home" / ".claude" / "skills" / "jarvis" / "scripts"
+        script_dir.mkdir(parents=True)
+        cwd = tmp_path / "empty-project"
+        cwd.mkdir()
+
+        with pytest.raises(RuntimeError) as exc_info:
+            viewer_server.find_mermaid_js(script_dir=script_dir, cwd=cwd)
+        msg = str(exc_info.value)
+        # （a）找過的位置：兩個起點都要講出來
+        assert str(script_dir.resolve()) in msg
+        assert str(cwd.resolve()) in msg
+        # （b）兩種解法都要在
+        assert "npm i -D @mermaid-js/mermaid-cli" in msg
+        assert "專案根目錄" in msg
 
 
 # ---------------------------------------------------------------------------

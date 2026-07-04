@@ -201,30 +201,32 @@ def test_r2_clean_text_not_flagged() -> None:
 
 
 # ──────────────────── R3 純函式測試 ────────────────────
+# R3 放寬（2026-07-04 易用性修正）：從「非最後一輪恰一問」改為「任一輪至多一問」，
+# 對齊 spec 8.4「每輪單一問」的上限語意；使用者明講「別問了」→ 該輪純交付（0 問）合法。
 
 def test_r3_single_question_mark_ok() -> None:
-    """非最後一輪，剛好 1 個問號 → 不違規。"""
-    assert ct.check_r3("你預期的使用者是哪些人？", is_last=False) is False
+    """剛好 1 個問號 → 不違規（任一輪皆同一規則）。"""
+    assert ct.check_r3("你預期的使用者是哪些人？") is False
+
+
+def test_r3_zero_question_marks_ok() -> None:
+    """0 個問號 → 不違規（使用者明講別問了時，該輪純交付合法）。"""
+    assert ct.check_r3("好的，我了解了。") is False
+
+
+def test_r3_two_question_marks_violation() -> None:
+    """2 個問號 → 違規（上限邊界：問號數 ≥ 2 即違規）。"""
+    assert ct.check_r3("你要哪種？什麼時候用？") is True
 
 
 def test_r3_three_question_marks_violation() -> None:
-    """非最後一輪，3 個問號 → 違規。"""
-    assert ct.check_r3("你要哪種？什麼時候用？有沒有例外？", is_last=False) is True
+    """3 個問號 → 違規。"""
+    assert ct.check_r3("你要哪種？什麼時候用？有沒有例外？") is True
 
 
-def test_r3_zero_question_mark_non_last_violation() -> None:
-    """非最後一輪，0 個問號 → 違規（沒問就沒推進）。"""
-    assert ct.check_r3("好的，我了解了。", is_last=False) is True
-
-
-def test_r3_zero_question_mark_last_turn_ok() -> None:
-    """最後一輪，0 個問號 → 允許（交付回合可不問）。"""
-    assert ct.check_r3("好的，我幫你整理一下。", is_last=True) is False
-
-
-def test_r3_one_question_mark_last_turn_ok() -> None:
-    """最後一輪，1 個問號 → 允許。"""
-    assert ct.check_r3("好的，還有什麼需要補充嗎？", is_last=True) is False
+def test_r3_mixed_fullwidth_halfwidth_counted_together() -> None:
+    """全形＋半形問號合計 ≥ 2 → 違規（兩種問號都要算）。"""
+    assert ct.check_r3("Why not? 為什麼不行？") is True
 
 
 def test_r3_code_fence_excluded() -> None:
@@ -237,7 +239,7 @@ def test_r3_code_fence_excluded() -> None:
         "請問還有其他需求嗎？"
     )
     # 圍欄外只有 1 個問號 → 不違規
-    assert ct.check_r3(text, is_last=False) is False
+    assert ct.check_r3(text) is False
 
 
 # ──────────────────── R4 純函式測試 ────────────────────

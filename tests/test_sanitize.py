@@ -10,10 +10,18 @@
 """
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 # conftest.py 已把 src/jarvis/scripts 加進 sys.path
 from sanitize import sanitize
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SANITIZE_PY = REPO_ROOT / "src" / "jarvis" / "scripts" / "sanitize.py"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -298,3 +306,110 @@ class TestFlagsFormat:
         """flags 的型別是 list，而非 set 或其他。"""
         result = sanitize("hello")
         assert isinstance(result["flags"], list)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 7. CLI：Windows 編碼鏈掃蕩（易用性場次 6 #5）
+#    --in 帶 BOM 照常工作；--out 寫檔繞開 PowerShell 管線毀中文的問題
+# ─────────────────────────────────────────────────────────────────────────────
+_BOM = b"\xef\xbb\xbf"
+
+
+def _run_cli(
+    args: list[str], stdin_text: str | None = None
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SANITIZE_PY), *args],
+        input=stdin_text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(REPO_ROOT),
+    )
+
+
+class TestCliBomInput:
+    """--in 檔帶 BOM（PowerShell Out-File -Encoding utf8 的常態）要照常工作。"""
+
+    def test_in_file_with_bom_no_false_flag(self, tmp_path: Path) -> None:
+        """BOM 在讀檔時剝掉：乾淨中文不得誤標 control_chars_removed。"""
+        text = "我想做一個借工具的 app"
+        infile = tmp_path / "in.txt"
+        infile.write_bytes(_BOM + text.encode("utf-8"))
+        proc = _run_cli(["--in", str(infile)])
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["text"] == text
+        assert out["flags"] == []
+
+    def test_in_file_without_bom_unchanged(self, tmp_path: Path) -> None:
+        """不帶 BOM 的檔案行為完全不變（utf-8-sig 對無 BOM 檔案是無害的）。"""
+        text = "第一行\n第二行"
+        infile = tmp_path / "in.txt"
+        infile.write_text(text, encoding="utf-8")
+        proc = _run_cli(["--in", str(infile)])
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["text"] == text
+        assert out["flags"] == []
+
+
+class TestCliOutFile:
+    """--out <file>：結果寫檔而非 stdout，繞開 PowerShell 5.1 管線毀中文的通道。"""
+
+    def test_out_writes_utf8_json_file(self, tmp_path: Path) -> None:
+        text = "掃描 import 建依賴圖，db.py 是核心"
+        infile = tmp_path / "in.txt"
+        infile.write_text(text, encoding="utf-8")
+        outfile = tmp_path / "out.json"
+        proc = _run_cli(["--in", str(infile), "--out", str(outfile)])
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(outfile.read_text(encoding="utf-8"))
+        assert result["text"] == text  # 中文原樣、不得變問號
+        assert "?" not in result["text"]
+        assert result["flags"] == []
+
+    def test_out_suppresses_stdout(self, tmp_path: Path) -> None:
+        """有 --out 時結果只進檔案，stdout 不再輸出 JSON。"""
+        infile = tmp_path / "in.txt"
+        infile.write_text("hello", encoding="utf-8")
+        outfile = tmp_path / "out.json"
+        proc = _run_cli(["--in", str(infile), "--out", str(outfile)])
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == ""
+
+    def test_out_works_with_stdin(self, tmp_path: Path) -> None:
+        """stdin 進、--out 檔案出的組合也要通。"""
+        outfile = tmp_path / "out.json"
+        proc = _run_cli(["--out", str(outfile)], stdin_text="中文字串測試")
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(outfile.read_text(encoding="utf-8"))
+        assert result["text"] == "中文字串測試"
+
+    def test_out_with_bom_input_combo(self, tmp_path: Path) -> None:
+        """帶 BOM 的 --in ＋ --out：全程無 BOM 汙染、無誤旗標。"""
+        text = "依賴圖草稿"
+        infile = tmp_path / "in.txt"
+        infile.write_bytes(_BOM + text.encode("utf-8"))
+        outfile = tmp_path / "out.json"
+        proc = _run_cli(["--in", str(infile), "--out", str(outfile)])
+        assert proc.returncode == 0, proc.stderr
+        raw = outfile.read_bytes()
+        assert not raw.startswith(_BOM)  # 輸出檔不帶 BOM
+        result = json.loads(raw.decode("utf-8"))
+        assert result["text"] == text
+        assert result["flags"] == []
+
+    def test_out_unwritable_path_exit_2(self, tmp_path: Path) -> None:
+        """--out 指向不可寫路徑（目錄）→ I/O 錯誤 exit 2（fail-closed）。"""
+        infile = tmp_path / "in.txt"
+        infile.write_text("hello", encoding="utf-8")
+        proc = _run_cli(["--in", str(infile), "--out", str(tmp_path)])
+        assert proc.returncode == 2
+
+    def test_stdout_path_unchanged_without_out(self) -> None:
+        """沒給 --out 時維持原行為：stdout 輸出 JSON。"""
+        proc = _run_cli([], stdin_text="正常文字")
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["text"] == "正常文字"

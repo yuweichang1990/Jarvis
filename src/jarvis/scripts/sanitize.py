@@ -305,8 +305,12 @@ def _main(argv: list[str] | None = None) -> int:
     使用方式：
         echo <text> | python src/jarvis/scripts/sanitize.py
         python src/jarvis/scripts/sanitize.py --in <file>
+        python src/jarvis/scripts/sanitize.py --in <file> --out <file>
 
-    stdout 輸出結果 JSON（utf-8、ensure_ascii=False）。
+    預設 stdout 輸出結果 JSON（utf-8、ensure_ascii=False）；
+    給了 --out 就把同一份 JSON 寫進檔案、stdout 不再輸出——這是給
+    PowerShell 5.1 的活路：它的管線預設編碼會把中文毀成問號，
+    檔案進、檔案出就完全繞開管線（易用性場次 6 #5）。
     I/O 錯誤 exit 2；其餘 exit 0。
     """
     for stream in (sys.stdout, sys.stderr):  # Windows 主控台預設 cp950，強制 utf-8
@@ -317,11 +321,18 @@ def _main(argv: list[str] | None = None) -> int:
         description="清洗不可信文字，偵測注入樣式（C-17 清洗通道）"
     )
     parser.add_argument("--in", dest="infile", help="輸入檔路徑（省略則讀 stdin）")
+    parser.add_argument(
+        "--out",
+        dest="outfile",
+        help="輸出檔路徑（省略則寫 stdout；寫檔可繞開 PowerShell 管線毀中文的問題）",
+    )
     args = parser.parse_args(argv)
 
     try:
         if args.infile:
-            text = Path(args.infile).read_text(encoding="utf-8")
+            # utf-8-sig：剝掉 PowerShell Out-File 常見的 BOM，否則 BOM 會被
+            # 當成內容、誤觸 control_chars_removed 旗標（易用性場次 6 #5）
+            text = Path(args.infile).read_text(encoding="utf-8-sig")
         else:
             # stdin 也強制 utf-8
             if hasattr(sys.stdin, "reconfigure"):
@@ -332,7 +343,18 @@ def _main(argv: list[str] | None = None) -> int:
         return 2
 
     result = sanitize(text)
-    print(json.dumps(result, ensure_ascii=False))
+    payload = json.dumps(result, ensure_ascii=False)
+
+    if args.outfile:
+        try:
+            # 寫檔一律 utf-8（無 BOM）＋結尾換行；stdout 保持安靜
+            Path(args.outfile).write_text(payload + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"I/O 錯誤：{exc}", file=sys.stderr)
+            return 2
+        return 0
+
+    print(payload)
     return 0
 
 

@@ -24,6 +24,7 @@
 
   // ── 狀態 ──────────────────────────────────────────────────────────────────
   let currentFile = null; // 目前這張圖的相對路徑
+  let currentMtime = null; // 目前這張圖在伺服器上的最後修改時間（輪詢比對用）
   let svgEl = null; // 目前渲染出的 SVG
   let pendingGestures = []; // 這一輪累積的手勢
   let inkStrokes = []; // 這一輪畫過的筆畫（純畫面用）
@@ -33,6 +34,8 @@
 
   // 與 rewrite（C-16）的門檻對齊：confidence 低於此值 → 先問、不動手（不變式 13）。
   const CONFIDENCE_THRESHOLD = 0.6;
+  // 每 2 秒問一次伺服器「這張圖被外部（例如口述改圖的 CLI）改過了嗎」。
+  const POLL_INTERVAL_MS = 2000;
 
   if (window.mermaid) {
     window.mermaid.initialize({
@@ -42,6 +45,10 @@
       // 圖的文字可能來自手寫／共享卷宗等不可信來源，清洗通道只擋控制字元，
       // 不擋 HTML——這裡不能開 loose，否則等於讓標籤裡的 HTML 在檢視器執行。
       securityLevel: "strict",
+      // 長句自動換行：使用者原話常整句入框（中文無空白），明定換行寬度，
+      // 免得一個 30 字節點撐出超長的框、破壞整張圖的比例。
+      markdownAutoWrap: true,
+      flowchart: { useMaxWidth: true, wrappingWidth: 180 },
     });
   }
 
@@ -89,32 +96,98 @@
   }
 
   // ── 選圖 → 渲染 ──────────────────────────────────────────────────────────
+  // 伺服器回 JSON 信封：{ file, content, mtime }。content 餵給 mermaid，
+  // mtime 是這張圖在磁碟上的最後修改時間，輪詢時拿它比對「有沒有被外部改過」。
+  async function fetchDiagram(file) {
+    const res = await fetch("/api/diagram?file=" + encodeURIComponent(file));
+    if (!res.ok) throw new Error("讀取失敗");
+    return res.json();
+  }
+
   async function selectDiagram(file) {
     currentFile = file;
+    currentMtime = null; // 換圖先歸零，等抓到新資料再定基準
     markActive(file);
     hideConfirm();
     hideToast();
     try {
-      const res = await fetch("/api/diagram?file=" + encodeURIComponent(file));
-      if (!res.ok) throw new Error("讀取失敗");
-      const code = await res.text();
-      await renderMermaid(code);
+      const data = await fetchDiagram(file);
+      currentMtime = data.mtime;
+      await renderMermaid(data.content);
     } catch (e) {
       diagramEl.innerHTML =
         '<div class="placeholder">這張圖讀取或渲染失敗</div>';
       svgEl = null;
+      // 基準歸零：讓 2 秒輪詢知道「這張圖還沒成功畫出來」，下一輪自動重試
+      //（否則 mtime 沒再變的話，失敗畫面會永遠卡住，只能手動重整）。
+      currentMtime = null;
     }
   }
 
-  async function renderMermaid(code) {
-    resetInk();
-    const id = "m" + Date.now();
+  // 渲染世代票：每開始一次渲染就換新票；渲染完成時發現票已過期（有更新的
+  // 一次渲染接手了，例如輪詢重繪途中使用者切了圖）就作廢，不把舊圖蓋回畫面。
+  let renderToken = 0;
+
+  async function renderMermaid(code, opts) {
+    const preserveInk = !!(opts && opts.preserveInk);
+    const token = ++renderToken;
+    // id 用世代票（必唯一）而非 Date.now()：輪詢重繪與切圖若在同一毫秒併發，
+    // Date.now() 會給 mermaid 兩個相同的臨時元素 id，可能互相打架。
+    const id = "m" + token;
     const out = await window.mermaid.render(id, code);
+    if (token !== renderToken) return; // 已有更新的渲染，這次作廢
+    if (!preserveInk) resetInk(); // 預設清墨水；外部改圖的重繪則保留（誠實：見輪詢）
     diagramEl.innerHTML = out.svg;
     svgEl = diagramEl.querySelector("svg");
-    // 等一個影格讓瀏覽器完成排版，再量測與鋪畫布
+    // 等一個影格讓瀏覽器完成排版，再量測與鋪畫布（redrawInk 會把保留的筆畫重畫）
     requestAnimationFrame(sizeInkToContent);
   }
+
+  // ── 輪詢：口述改圖（外部 CLI 改了 .mmd）後自動更新，不必手動 F5 ──────────
+  let pollBusy = false; // 上一輪還沒問完就先不疊加
+
+  async function pollCurrentDiagram() {
+    if (!currentFile || pollBusy || drawing) return; // 畫到一半不打斷
+    pollBusy = true;
+    const fileAtStart = currentFile;
+    try {
+      const data = await fetchDiagram(fileAtStart);
+      if (currentFile !== fileAtStart) return; // 途中使用者切了圖，這輪作廢
+      if (currentMtime === null) {
+        // 還沒有基準：可能是剛切圖（畫面正常），也可能是上次讀取／渲染失敗
+        //（畫面停在失敗提示、svgEl 為 null）。前者只定基準；後者補渲染一次，
+        // 把「暫時性失敗」自動修回來，不必等檔案再變或手動重整。
+        if (svgEl) {
+          currentMtime = data.mtime;
+          return;
+        }
+        await renderMermaid(data.content);
+        if (currentFile !== fileAtStart) return;
+        currentMtime = data.mtime;
+        showToast("圖已重新載入（先前讀取或渲染失敗，已自動重試成功）", true);
+        return;
+      }
+      if (data.mtime === currentMtime) return; // 沒變，什麼都不做
+      // 圖真的被外部改了 → 重渲染，且保留使用者尚未送出的墨水與手勢
+      //（筆畫是按舊版面畫的，新版面可能移位——所以提示裡講清楚，誠實）。
+      await renderMermaid(data.content, { preserveInk: true });
+      if (currentFile !== fileAtStart) return; // 渲染途中切了圖，基準交給 selectDiagram
+      currentMtime = data.mtime; // 成功畫完才推進基準；失敗則下一輪自動重試
+      showToast(
+        inkStrokes.length
+          ? "圖已更新（偵測到外部改動）；你尚未送出的塗鴉還在，但版面可能移位，送出前請再確認"
+          : "圖已更新（偵測到外部改動）",
+        true
+      );
+    } catch (e) {
+      // 抓不到或渲染失敗：本機伺服器可能正在寫檔或重啟。基準（currentMtime）
+      // 沒推進，所以下一輪會自動重試；失敗也不會蓋掉畫面上原本的圖。
+    } finally {
+      pollBusy = false;
+    }
+  }
+
+  setInterval(pollCurrentDiagram, POLL_INTERVAL_MS);
 
   function sizeInkToContent() {
     const wrap = ink.parentElement; // #canvas-wrap
@@ -325,8 +398,11 @@
     }
     if (data.ok && data.new_mmd) {
       hideConfirm();
-      await renderMermaid(data.new_mmd); // 重畫乾淨圖
-      resetInk(); // 清空塗鴉（不保存手擺位置）
+      // 伺服器已落盤——重新抓一次而不是直接畫 new_mmd：
+      // 這樣 currentMtime 會跟著更新成落盤後的值，2 秒輪詢才不會把
+      // 「自己剛整理的結果」誤判成外部改動再重繪一次。
+      // selectDiagram → renderMermaid 預設會清空塗鴉（不保存手擺位置，ADR-2）。
+      await selectDiagram(currentFile);
       showToast("已整理成乾淨圖", true);
     }
   }

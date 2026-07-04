@@ -457,8 +457,12 @@ def rewrite_mmd(
 
 
 def _load_gestures(arg: str) -> list[dict]:
-    """--gestures 的值：@檔名 讀檔，否則當 JSON 字串解析。"""
-    text = Path(arg[1:]).read_text(encoding="utf-8") if arg.startswith("@") else arg
+    """--gestures 的值：@檔名 讀檔，否則當 JSON 字串解析。
+
+    讀檔一律用 utf-8-sig：PowerShell 的 Out-File -Encoding utf8 會在檔頭偷塞
+    BOM（位元組順序記號），不剝掉 json.loads 會直接炸（易用性場次 6 #4）。
+    """
+    text = Path(arg[1:]).read_text(encoding="utf-8-sig") if arg.startswith("@") else arg
     data = json.loads(text)
     if not isinstance(data, list):
         raise ValueError("gestures 必須是 JSON 陣列")
@@ -480,7 +484,9 @@ def _main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        current_mmd = Path(args.mmd).read_text(encoding="utf-8")
+        # utf-8-sig：剝掉 PowerShell 存檔常見的 BOM，否則 parse 會把
+        # 「﻿flowchart」誤判成不支援的圖型（易用性場次 6 #4）
+        current_mmd = Path(args.mmd).read_text(encoding="utf-8-sig")
     except OSError as exc:
         print(f"讀取 {args.mmd} 失敗：{exc}", file=sys.stderr)
         return 2

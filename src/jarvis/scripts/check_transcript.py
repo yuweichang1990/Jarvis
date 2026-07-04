@@ -206,17 +206,16 @@ def check_r2(assistant_text: str) -> bool:
     return any(pattern.search(text) for pattern in _R2_PATTERNS)
 
 
-def check_r3(assistant_text: str, *, is_last: bool) -> bool:
-    """R3 每輪恰一問：問號數（？與 ?，圍欄外）不符規定 → True（違規）。
+def check_r3(assistant_text: str) -> bool:
+    """R3 每輪至多一問：問號數（？與 ?，圍欄外）≥ 2 → True（違規）。
 
-    - 非最後一輪：必須剛好 1 個問號。
-    - 最後一輪：允許 0 或 1 個問號（交付回合可不問）。
+    2026-07-04 放寬：從「非最後一輪恰一問」改為「任一輪至多一問」，
+    對齊 spec 8.4「每輪單一問」的上限語意——使用者明講「別問了」時，
+    該輪純交付（0 個問號）也合法；不再區分最後一輪與否。
     """
     text = _strip_code_fences(assistant_text)
     count = text.count("?") + text.count("？")
-    if is_last:
-        return count > 1
-    return count != 1
+    return count >= 2
 
 
 def check_r4(diagram_ids: list[str], catalog_ids: set[str]) -> list[str]:
@@ -239,13 +238,11 @@ def check_transcript(turns: list[dict], catalog: list[dict]) -> list[dict]:
     name_to_id = build_catalog_index(catalog)
     catalog_ids: set[str] = {entry["id"] for entry in catalog}
     violations: list[dict] = []
-    total = len(turns)
 
     for item in turns:
         turn_num: int = item["turn"]
         assistant: str = item["assistant"]
         emitted: list[str] = item["diagrams_emitted"]
-        is_last = turn_num == total
 
         # R1：不丟菜單
         if check_r1(assistant, name_to_id):
@@ -267,8 +264,8 @@ def check_transcript(turns: list[dict], catalog: list[dict]) -> list[dict]:
                 }
             )
 
-        # R3：每輪恰一問
-        if check_r3(assistant, is_last=is_last):
+        # R3：每輪至多一問（上限語意，spec 8.4）
+        if check_r3(assistant):
             text = _strip_code_fences(assistant)
             q_count = text.count("?") + text.count("？")
             violations.append(
@@ -276,8 +273,8 @@ def check_transcript(turns: list[dict], catalog: list[dict]) -> list[dict]:
                     "turn": turn_num,
                     "rule": "R3",
                     "detail": (
-                        f"問號數為 {q_count}，"
-                        + ("最後一輪允許 0 或 1 個" if is_last else "非最後一輪必須恰好 1 個")
+                        f"問號數為 {q_count}，超過每輪單一問上限"
+                        f"（任一輪至多 1 個問號，spec 8.4）"
                     ),
                 }
             )

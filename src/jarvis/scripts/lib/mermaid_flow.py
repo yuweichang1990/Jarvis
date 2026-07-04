@@ -46,10 +46,31 @@ _CONN_SPLIT_RE = re.compile(
     r"\s+(?P<conn>" + _CONN_ALT + r")(?:\|(?P<label>[^|]*)\|)?\s+"
 )
 
-# 節點定義（含形狀）：id + 一段開括號 + 文字 + 一段閉括號
-_NODE_DEF_RE = re.compile(
-    r"^(?P<id>" + _ID_CHARS + r")(?P<open>[\[({]+)(?P<text>.*)(?P<close>[\])}]+)$"
+# 節點形狀的「開閉括號配對表」（長的排前面，避免短的先吃掉）。
+# 白話：Mermaid 每種節點形狀都有固定的一組開閉括號，解析時必須整組比對、
+# 序列化時整組還原。以前用「貪婪吃一串括號」的寫法，會把圓柱 [("x")] 拆成
+# 開括號 [( ＋閉括號只剩 ]，標籤多含一個 )，再轉義就成了 #quot; 錯位破圖
+# （易用性場次 6 #9 的產品級 bug）。
+_SHAPE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("(((", ")))"),  # 雙圈（double circle）
+    ("([", "])"),    # 體育場（stadium）
+    ("[[", "]]"),    # 子程序（subroutine）
+    ("[(", ")]"),    # 圓柱／資料庫（cylinder）
+    ("((", "))"),    # 圓（circle）
+    ("{{", "}}"),    # 六角形（hexagon）
+    ("[", "]"),      # 方框（rectangle）
+    ("(", ")"),      # 圓角框（rounded）
+    ("{", "}"),      # 菱形（diamond）
+    (">", "]"),      # 旗形（asymmetric）
 )
+
+# 節點定義的第一刀：先切出 id 與「形狀＋標籤」的剩餘字串（形狀交給 _SHAPE_PAIRS）
+_NODE_SPLIT_RE = re.compile(r"^(?P<id>" + _ID_CHARS + r")(?P<rest>.+)$", re.DOTALL)
+
+# 斜線形狀（平行四邊形／梯形：[/x/]、[\x\]、[/x\]、[\x/]）：本層不解析。
+# 白話：這些形狀的「括號」含斜線，改寫時容易弄壞方向線，寧可整行原樣保留
+# （fail-closed，不硬猜），也不要把它降級成方框。
+_SLASH_SHAPE_RE = re.compile(r"^\[[/\\].*[/\\]\]$", re.DOTALL)
 
 # 純 id（bare node，一行只有一個 id）
 _BARE_ID_RE = re.compile(r"^" + _ID_CHARS + r"$")
@@ -226,16 +247,31 @@ def _classify(line: str) -> object:
 
 
 def _try_parse_node_def(text: str) -> NodeDef | None:
-    """把 'id["文字"]' 之類的獨立節點定義解析成 NodeDef；不符回 None。"""
-    m = _NODE_DEF_RE.match(text)
+    """把 'id["文字"]'、'id[("文字")]' 之類的節點定義解析成 NodeDef；不符回 None。
+
+    形狀括號用 _SHAPE_PAIRS 整組比對（長的先試），確保圓柱 [( )]、體育場 ([ ])
+    這類複合括號不會被拆錯位；斜線形狀（[/x/] 等）刻意不解析、原樣保留。
+    """
+    m = _NODE_SPLIT_RE.match(text)
     if m is None:
         return None
-    return NodeDef(
-        id=m.group("id"),
-        open=m.group("open"),
-        text=_strip_quotes(m.group("text")),
-        close=m.group("close"),
-    )
+    rest = m.group("rest")
+    if _SLASH_SHAPE_RE.match(rest):
+        return None  # 斜線形狀不動，整行交回 RawStmt 原樣保留
+    for open_br, close_br in _SHAPE_PAIRS:
+        if (
+            len(rest) >= len(open_br) + len(close_br)
+            and rest.startswith(open_br)
+            and rest.endswith(close_br)
+        ):
+            inner = rest[len(open_br) : len(rest) - len(close_br)]
+            return NodeDef(
+                id=m.group("id"),
+                open=open_br,
+                text=_strip_quotes(inner),
+                close=close_br,
+            )
+    return None
 
 
 def _parse_endpoint(text: str) -> tuple[str, NodeDef | None]:
@@ -272,12 +308,21 @@ def _balanced(text: str) -> bool:
     return not stack and not in_quote
 
 
+def _endpoint_ok(text: str) -> bool:
+    """端點字串是否「看起來完整」：括號引號成對，或整段本身就是合法節點定義。
+
+    旗形節點 `F>"旗"]` 的括號天生只有右半邊，_balanced 會誤判成不成對；
+    所以再給一次「整段能解析成節點定義」的機會（形狀表裡有 > … ] 這組）。
+    """
+    return _balanced(text) or _try_parse_node_def(text) is not None
+
+
 def _try_parse_edge(line: str) -> EdgeStmt | None:
     """把一行解析成 EdgeStmt；不是邊回 None。
 
-    逐一嘗試每個候選切分點（連線符），取第一個「左右端點都括號引號成對」的
-    切法。這樣節點標籤文字裡剛好含空白包住的連線符（如 `A["登入 --> 首頁"]`）
-    不會被誤切成邊——那種切法左端不成對，會被跳過。
+    逐一嘗試每個候選切分點（連線符），取第一個「左右端點都完整」的切法
+    （見 _endpoint_ok）。這樣節點標籤文字裡剛好含空白包住的連線符
+    （如 `A["登入 --> 首頁"]`）不會被誤切成邊——那種切法左端不成對，會被跳過。
     """
     body = line.strip()
     indent = line[: len(line) - len(line.lstrip())]
@@ -286,7 +331,7 @@ def _try_parse_edge(line: str) -> EdgeStmt | None:
         right = body[m.end() :].strip()
         if not left or not right:
             continue
-        if not _balanced(left) or not _balanced(right):
+        if not _endpoint_ok(left) or not _endpoint_ok(right):
             continue
         left_id, left_def = _parse_endpoint(left)
         right_id, right_def = _parse_endpoint(right)

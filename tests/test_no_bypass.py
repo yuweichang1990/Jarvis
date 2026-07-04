@@ -54,6 +54,8 @@ NO_FREE_TEXT_ENTRY_MODULES: frozenset[str] = frozenset(
         "router.py",  # 輸入是列舉值訊號 JSON（schema 驗證），非自由文字
         "stage_guide.py",  # 輸入是 --stage 列舉值
         "mmdlint.py",  # 輸入是 .mmd 檔路徑，交給 mermaid 解析器驗語法
+        "export_diagram.py",  # 快贏 A：輸入是 .mmd 檔／卷宗路徑，交給 mmdc 渲染成 PNG/SVG，不收自由文字
+
         "dossier.py",  # 決定性寫入器：update JSON 過 schema 落盤，不進 LLM
         "check_dossier.py",  # 驗收檢查器（唯讀）
         "check_transcript.py",  # 逐字稿檢查器（唯讀）

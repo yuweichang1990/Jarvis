@@ -6,7 +6,13 @@ README.md 索引、.design/session.json（經 C-01 schema 驗證後才落盤）�
 
 C-11 擴充：DossierUpdate 新增選填 "cards"（Card 陣列）與 "contradictions"
 （矛盾點名陣列）；提供時在 intent.md 末尾附加三類卡片固定區塊與矛盾區塊。
-沒給 cards 時行為與 C-05 原版完全相同（回歸安全）。
+cards 與 contradictions 都沒給時，行為與 C-05 原版完全相同（回歸安全）。
+
+2026-07-04 易用性修正（快贏 C）：
+- 防呆：既有 intent.md 的敘事段（固定卡片區塊之前的自由文字）非空時，
+  update 帶了 cards/contradictions 卻沒帶 intent_md → 整筆拒絕，
+  因為重新渲染會把敘事段默默清空（fail-closed 勝過默默丟資料）。
+- contradictions 單獨帶（沒有 cards）也會渲染矛盾區塊（過去會被整段略過）。
 
 C-13 擴充：DossierUpdate 新增選填 "decisions"（決定與取捨陣列）與
 "openChallenges"（質詰陣列）；update 帶 architecture_md 時，
@@ -23,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -48,8 +55,9 @@ def _load_catalog_by_id(catalog_path: Path) -> dict[str, dict]:
 
     catalog_path 不存在、JSON 格式錯誤、schema 不符 → 各自拋出對應例外；
     呼叫端（write_dossier）負責包裝成適當的 DossierWriteError。
+    utf-8-sig：--catalog 也是 CLI 讀檔參數，同樣要容忍 PowerShell 的 BOM。
     """
-    raw: Any = json.loads(catalog_path.read_text(encoding="utf-8"))
+    raw: Any = json.loads(catalog_path.read_text(encoding="utf-8-sig"))
     entries: list[dict] = validate(raw, "catalog")  # 回傳 deep copy；失敗 raise
     return {e["id"]: e for e in entries}
 
@@ -334,6 +342,34 @@ def _render_architecture_md(
     return "\n\n".join(chunks)
 
 
+# intent.md 渲染層產生的固定區塊標題；「敘事段」＝第一個固定區塊之前的自由文字
+_INTENT_FIXED_HEADER_RE = re.compile(
+    r"^## (?:意圖卡|流程卡|價值假設卡|矛盾（點名紀錄）)[ \t]*$", re.MULTILINE
+)
+
+
+def _existing_intent_narrative(dossier_abs: Path) -> str:
+    """讀出既有 intent.md 的敘事段（固定卡片區塊之前的自由文字），去除前後空白。
+
+    - 檔案不存在 → 回傳空字串（沒有敘事可保護）。
+    - 檔案存在但讀不到 → raise DossierWriteError（fail-closed：
+      無法確認會不會清掉資料時，寧可整筆拒絕）。
+    """
+    intent_path = dossier_abs / "intent.md"
+    if not intent_path.exists():
+        return ""
+    try:
+        content = intent_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DossierWriteError(
+            f"既有 intent.md 無法讀取（{exc}），"
+            f"不能確認敘事段是否會被清空，整筆 update 拒絕（fail-closed）"
+        ) from exc
+    match = _INTENT_FIXED_HEADER_RE.search(content)
+    narrative = content[: match.start()] if match else content
+    return narrative.strip()
+
+
 # 卡片狀態的中文標籤對照
 _STATUS_LABELS: dict[str, str] = {"assumption": "假設", "validated": "已驗證"}
 
@@ -458,6 +494,7 @@ def write_dossier(
       diagrams?         → [{catalogId, file, mermaid, approxNote?}]
       cards?            → [Card]；提供時在 intent.md 末尾附三類卡片固定區塊
       contradictions?   → [{description, resolved, axis?}]；提供時附矛盾點名區塊
+                          （單獨帶、沒有 cards 也會渲染）
       decisions?        → [{title: str, tradeoff: str}]；渲染進 architecture.md
       openChallenges?   → [{angle: str, severity: low|medium|high, answered: bool,
                             userResponse?: str}]；渲染進 architecture.md
@@ -467,8 +504,10 @@ def write_dossier(
          路徑安全、catalogId、approxNote、session schema）
       2. 所有驗證通過後才開始落盤——不落盤半套
       3. 維護 .design/diagrams.json 清單；README.md 每次整份重生（天然冪等）
-      4. 沒給 cards 時 intent.md 行為與 C-05 原版完全相同（回歸安全）
+      4. cards 與 contradictions 都沒給時，intent.md 行為與 C-05 原版完全相同（回歸安全）
       5. architecture_md 提供時，architecture.md = 自由文字 ＋ 兩個固定節（誠實佔位）
+      6. 防呆：既有 intent.md 敘事段非空時，帶 cards/contradictions 卻沒帶
+         intent_md（intent.md 是整份重寫）→ raise DossierWriteError，不落盤
 
     回傳 WriteReport = {"written": [相對路徑...], "readme_entries": int}。
     """
@@ -490,6 +529,21 @@ def write_dossier(
     if contradictions_provided:
         raw_contras: list = update.get("contradictions") or []
         validated_contradictions = _validate_contradictions(raw_contras)
+
+    # 1b-2. 防呆（2026-07-04 易用性修正）：帶 cards/contradictions 會觸發
+    #        intent.md 整份重新渲染；若這時沒帶 intent_md（或只帶空白字串），
+    #        既有的敘事段會被默默清空。既有敘事非空 → 整筆拒絕（fail-closed）。
+    raw_intent_md = update.get("intent_md")
+    intent_md_effectively_missing = not (
+        isinstance(raw_intent_md, str) and raw_intent_md.strip()
+    )
+    if (cards_provided or contradictions_provided) and intent_md_effectively_missing:
+        if _existing_intent_narrative(dossier_abs):
+            raise DossierWriteError(
+                "本次 update 帶了 cards/contradictions 但沒帶 intent_md，"
+                "會把既有 intent.md 的敘事段默默清空；"
+                "intent_md 是整份重寫，請帶完整內容（含原敘事段）再送一次"
+            )
 
     # 1c. 驗證 decisions（C-13）：每條需有非空 title 和 tradeoff
     raw_decisions: list = update.get("decisions") or []
@@ -523,10 +577,11 @@ def write_dossier(
     (dossier_abs / ".design").mkdir(parents=True, exist_ok=True)
 
     # intent.md
-    #   - 有 cards → 渲染：自由文字 ＋ 固定卡片區塊（＋矛盾區塊）
-    #   - 無 cards → 舊行為：直接寫 intent_md 文字
+    #   - 有 cards 或 contradictions → 渲染：自由文字 ＋ 固定卡片區塊（＋矛盾區塊）
+    #     （contradictions 單獨帶也要渲染，不再被略過——2026-07-04 易用性修正）
+    #   - 兩者都沒有 → 舊行為：直接寫 intent_md 文字
     intent_md_text: str | None = update.get("intent_md")
-    if cards_provided:
+    if cards_provided or contradictions_provided:
         contras_for_render = validated_contradictions if contradictions_provided else None
         rendered = _render_intent_md(intent_md_text, validated_cards, contras_for_render)
         (dossier_abs / "intent.md").write_text(rendered, encoding="utf-8")
@@ -625,10 +680,11 @@ def _main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 2
 
-    # 讀取 update JSON
+    # 讀取 update JSON（utf-8-sig：剝掉 PowerShell 存檔常見的 BOM，
+    # 否則 json.loads 直接炸——Windows 編碼鏈掃蕩，易用性場次 6 #4）
     try:
         update_data: dict = json.loads(
-            Path(args.update).read_text(encoding="utf-8")
+            Path(args.update).read_text(encoding="utf-8-sig")
         )
     except (OSError, json.JSONDecodeError) as exc:
         print(f"錯誤：無法讀取 update 檔案 {args.update!r}：{exc}", file=sys.stderr)

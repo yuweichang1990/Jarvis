@@ -386,6 +386,260 @@ def test_inline_group_output_passes_mmdlint(tmp_path: Path) -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# 形狀節點（易用性場次 6 #9）：圓柱 [( )]、菱形 { }、圓 (( ))、子程序 [[ ]]、
+# 旗形 >...]、體育場 ([ ]) 的 round-trip 與四手勢都不能破圖
+# ──────────────────────────────────────────────────────────────────────────────
+# 白話：老張的依賴圖裡有資料庫圓柱節點，rewrite 一碰就把引號轉義成 #quot;、
+# 右括號錯位，整張圖的口述改圖功能因此不可用。這組 fixture 把六種常見形狀
+# 全放進來，先重現、再看守。
+SHAPES_MMD = """flowchart LR
+    DB[("使用者資料庫")]
+    Choice{"要借嗎"}
+    Loop(("排程"))
+    Sub[["寄通知"]]
+    Flag>"里程碑"]
+    Stadium(["開始"])
+    Hex{{"六角準備"}}
+    DC((("雙圈結束")))
+    App["應用程式"]
+    Stadium --> App
+    App --> Choice
+    Choice -->|"要"| DB
+    App --> Loop
+    Loop --> Sub
+    Flag --> App
+    Hex --> DC
+"""
+
+# 圓柱節點在邊上就地定義（brown-field 種子圖常見寫法）
+SHAPES_INLINE_MMD = """flowchart LR
+    App["應用程式"] --> DB[("資料庫")]
+    DB --> Report[["報表"]]
+"""
+
+
+class TestShapedNodesRoundTrip:
+    """parse→serialize round-trip：形狀括號要原樣保留、標籤不得重複轉義。"""
+
+    def test_roundtrip_preserves_cylinder_and_diamond(self) -> None:
+        from lib import mermaid_flow
+
+        out = mermaid_flow.serialize(mermaid_flow.parse(SHAPES_MMD))
+        assert 'DB[("使用者資料庫")]' in out   # 圓柱（資料庫）
+        assert 'Choice{"要借嗎"}' in out       # 菱形
+        assert "#quot;" not in out             # 引號不得被重複轉義
+
+    def test_roundtrip_preserves_other_shapes(self) -> None:
+        from lib import mermaid_flow
+
+        out = mermaid_flow.serialize(mermaid_flow.parse(SHAPES_MMD))
+        assert 'Loop(("排程"))' in out         # 圓
+        assert 'Sub[["寄通知"]]' in out        # 子程序
+        assert 'Flag>"里程碑"]' in out         # 旗形
+        assert 'Stadium(["開始"])' in out      # 體育場
+        assert 'Hex{{"六角準備"}}' in out      # 六角形
+        assert 'DC((("雙圈結束")))' in out     # 雙圈
+
+    def test_roundtrip_preserves_inline_cylinder_on_edge(self) -> None:
+        from lib import mermaid_flow
+
+        out = mermaid_flow.serialize(mermaid_flow.parse(SHAPES_INLINE_MMD))
+        assert 'DB[("資料庫")]' in out
+        assert "#quot;" not in out
+
+
+class TestShapedNodesGestures:
+    """四手勢（connect／label／delete／group）碰到形狀節點都不能破圖。"""
+
+    def test_connect_keeps_shapes_intact(self) -> None:
+        gestures = [{"kind": "connect", "from": "App", "to": "Sub", "confidence": 1.0}]
+        new = rewrite_mmd(SHAPES_MMD, gestures)["new_mmd"]
+        assert "App --> Sub" in new
+        assert 'DB[("使用者資料庫")]' in new
+        assert 'Choice{"要借嗎"}' in new
+        assert "#quot;" not in new
+
+    def test_label_on_cylinder_keeps_shape(self) -> None:
+        gestures = [
+            {"kind": "label", "target": "DB", "text": "會員資料庫", "confidence": 1.0}
+        ]
+        new = rewrite_mmd(SHAPES_MMD, gestures)["new_mmd"]
+        assert 'DB[("會員資料庫")]' in new     # 形狀括號 [( )] 原樣保留
+        assert "使用者資料庫" not in new
+        assert "#quot;" not in new
+
+    def test_label_on_hexagon_and_double_circle_keep_shape(self) -> None:
+        """六角 {{ }} 與雙圈 ((( ))) 也在形狀表內：改字後括號不得變形。"""
+        gestures = [
+            {"kind": "label", "target": "Hex", "text": "準備中", "confidence": 1.0},
+            {"kind": "label", "target": "DC", "text": "全部完成", "confidence": 1.0},
+        ]
+        new = rewrite_mmd(SHAPES_MMD, gestures)["new_mmd"]
+        assert 'Hex{{"準備中"}}' in new
+        assert 'DC((("全部完成")))' in new
+        assert "#quot;" not in new
+
+    def test_label_on_flag_keeps_shape(self) -> None:
+        gestures = [
+            {"kind": "label", "target": "Flag", "text": "第一版", "confidence": 1.0}
+        ]
+        new = rewrite_mmd(SHAPES_MMD, gestures)["new_mmd"]
+        assert 'Flag>"第一版"]' in new
+        assert "里程碑" not in new
+
+    def test_delete_diamond_keeps_other_shapes(self) -> None:
+        gestures = [{"kind": "delete", "target": "Choice", "confidence": 1.0}]
+        new = rewrite_mmd(SHAPES_MMD, gestures)["new_mmd"]
+        assert "要借嗎" not in new             # 菱形節點連同相連邊消失
+        assert "App --> Choice" not in new
+        assert 'DB[("使用者資料庫")]' in new    # 圓柱不受連累
+        assert 'Loop(("排程"))' in new
+
+    def test_delete_edge_promotes_inline_cylinder_def(self) -> None:
+        """刪掉行內定義邊後，圓柱節點的定義要以原形狀補回、不能變形。"""
+        gestures = [{"kind": "delete", "target": "edge:App->DB", "confidence": 1.0}]
+        new = rewrite_mmd(SHAPES_INLINE_MMD, gestures)["new_mmd"]
+        assert "App --> DB" not in new
+        assert 'DB[("資料庫")]' in new          # 補回的定義保留圓柱形狀
+        assert "#quot;" not in new
+
+    def test_group_shaped_members_keep_shapes(self) -> None:
+        gestures = [
+            {
+                "kind": "group",
+                "members": ["DB", "Sub"],
+                "name": "資料層",
+                "confidence": 1.0,
+            }
+        ]
+        new = rewrite_mmd(SHAPES_MMD, gestures)["new_mmd"]
+        block = _subgraph_block(new)
+        assert 'DB[("使用者資料庫")]' in block   # 圓柱形狀跟著搬進 subgraph
+        assert 'Sub[["寄通知"]]' in block
+        assert "#quot;" not in new
+
+
+_SHAPE_LINT_CASES: dict[str, list[dict]] = {
+    "connect": [{"kind": "connect", "from": "App", "to": "Sub", "confidence": 1.0}],
+    "label_cylinder": [
+        {"kind": "label", "target": "DB", "text": "會員資料庫", "confidence": 1.0}
+    ],
+    "delete_node": [{"kind": "delete", "target": "Choice", "confidence": 1.0}],
+    "delete_edge": [{"kind": "delete", "target": "edge:App->Choice", "confidence": 1.0}],
+    "group": [
+        {"kind": "group", "members": ["DB", "Sub"], "name": "資料層", "confidence": 1.0}
+    ],
+}
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.parametrize("name", sorted(_SHAPE_LINT_CASES))
+def test_shape_outputs_pass_mmdlint(name: str, tmp_path: Path) -> None:
+    """形狀圖經四手勢改寫後，全部都要能被 Mermaid 真渲染（mmdlint 過）。"""
+    import mmdlint  # 延後匯入，避免無 mmdc 環境時觸發
+
+    new = rewrite_mmd(SHAPES_MMD, _SHAPE_LINT_CASES[name])["new_mmd"]
+    mmd_file = tmp_path / f"shape_{name}.mmd"
+    mmd_file.write_text(new, encoding="utf-8")
+    result = mmdlint.lint_mmd(mmd_file)
+    assert result["ok"], f"{name} 產出無法渲染：{result['error']}\n---\n{new}"
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+def test_shape_roundtrip_passes_mmdlint(tmp_path: Path) -> None:
+    """純 round-trip（不套手勢）產出也要能渲染。"""
+    import mmdlint
+    from lib import mermaid_flow
+
+    out = mermaid_flow.serialize(mermaid_flow.parse(SHAPES_MMD))
+    mmd_file = tmp_path / "shape_roundtrip.mmd"
+    mmd_file.write_text(out, encoding="utf-8")
+    result = mmdlint.lint_mmd(mmd_file)
+    assert result["ok"], f"round-trip 產出無法渲染：{result['error']}\n---\n{out}"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Windows 編碼鏈（易用性場次 6 #4）：PowerShell Out-File -Encoding utf8 會帶 BOM，
+# 所有 CLI 讀檔參數都要能剝 BOM 照常工作
+# ──────────────────────────────────────────────────────────────────────────────
+_BOM = b"\xef\xbb\xbf"
+DOSSIER_PY = REPO_ROOT / "src" / "jarvis" / "scripts" / "dossier.py"
+
+
+class TestBomToleranceCli:
+    """帶 BOM 的輸入檔（PowerShell 存檔的常態）不得讓 CLI 失敗或誤判。"""
+
+    def test_cli_mmd_with_bom(self, tmp_path: Path) -> None:
+        """--mmd 檔帶 BOM：rewrite 要照常認得 flowchart（老張場的原始事故）。"""
+        mmd_path = tmp_path / "bom.mmd"
+        mmd_path.write_bytes(_BOM + BASIC_MMD.encode("utf-8"))
+        gestures = json.dumps(
+            [{"kind": "connect", "from": "A", "to": "C", "confidence": 1.0}],
+            ensure_ascii=False,
+        )
+        proc = _run_cli(["--mmd", str(mmd_path), "--gestures", gestures])
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert "A --> C" in out["new_mmd"]
+        assert "﻿" not in out["new_mmd"]  # BOM 不得滲進輸出
+
+    def test_cli_gestures_at_file_with_bom(self, tmp_path: Path) -> None:
+        """--gestures @檔帶 BOM：JSON 要照常解析。"""
+        gpath = tmp_path / "gestures.json"
+        payload = json.dumps(
+            [{"kind": "delete", "target": "edge:A->B", "confidence": 1.0}],
+            ensure_ascii=False,
+        )
+        gpath.write_bytes(_BOM + payload.encode("utf-8"))
+        proc = _run_cli(
+            ["--mmd", str(FIXTURES / "flow-basic.mmd"), "--gestures", f"@{gpath}"]
+        )
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert "A --> B" not in out["new_mmd"]
+
+    def test_dossier_cli_update_with_bom(self, tmp_path: Path) -> None:
+        """dossier write 的 --update 檔帶 BOM：JSON 要照常解析並落盤。"""
+        update = {"intent_md": "# 白話導讀\n這是一段。"}
+        upath = tmp_path / "update.json"
+        upath.write_bytes(_BOM + json.dumps(update, ensure_ascii=False).encode("utf-8"))
+        dossier_dir = tmp_path / "dossier"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(DOSSIER_PY),
+                "write",
+                "--dossier",
+                str(dossier_dir),
+                "--update",
+                str(upath),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=str(REPO_ROOT),
+        )
+        assert proc.returncode == 0, proc.stderr
+        content = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert content == "# 白話導讀\n這是一段。"
+
+    @pytest.mark.slow
+    @pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+    def test_mmdlint_reads_bom_mmd(self, tmp_path: Path) -> None:
+        """mmdlint 讀帶 BOM 的 .mmd：要剝 BOM 後照常渲染（不動輸入檔）。"""
+        import mmdlint
+
+        mmd_path = tmp_path / "bom.mmd"
+        original = _BOM + BASIC_MMD.encode("utf-8")
+        mmd_path.write_bytes(original)
+        result = mmdlint.lint_mmd(mmd_path)
+        assert result["ok"], f"帶 BOM 的 .mmd 渲染失敗：{result['error']}"
+        assert mmd_path.read_bytes() == original  # 輸入檔一個位元組都不能動
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # 節點 id 白名單（審查 MEDIUM 的補強：id 是語法位置不是資料，格式不合一律拒絕）
 # ──────────────────────────────────────────────────────────────────────────────
 class TestNodeIdValidation:

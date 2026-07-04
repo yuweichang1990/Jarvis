@@ -7,6 +7,11 @@
   - contradictions 渲染與（已解）標記
   - 重跑冪等
   - 同步測試：card.schema.json 與 session.schema.json $defs.card 的 properties/required 一致
+
+2026-07-04 易用性修正（快贏 C）新增情境：
+  - 防呆：既有 intent.md 敘事段非空時，update 帶 cards/contradictions 卻沒帶
+    intent_md → 整筆拒絕（fail-closed），不得默默清空敘事段
+  - contradictions 單獨帶（沒有 cards）也要渲染矛盾區塊
 """
 from __future__ import annotations
 
@@ -499,6 +504,145 @@ class TestIdempotency:
             assert content_before == files_after[path], (
                 f"{path} 在重跑後內容改變（應冪等）"
             )
+
+
+# ---------------------------------------------------------------------------
+# 6b. 防呆：帶 cards/contradictions 卻沒帶 intent_md，不得默默清空敘事段
+#     （2026-07-04 易用性測試踩中：update 帶 cards 沒帶 intent_md 時，
+#       重生的 intent.md 敘事段變空——資料默默消失）
+# ---------------------------------------------------------------------------
+
+class TestIntentNarrativeWipeGuard:
+    def _first_update(self) -> dict:
+        """第一筆 update：敘事段＋一張意圖卡（建立「有敘事的既有卷宗」）。"""
+        return {
+            "intent_md": "## 意圖概述\n\n工具共享應用程式，服務公寓社區居民。",
+            "cards": [{"type": "intent", "title": "工具共享意圖"}],
+        }
+
+    def test_cards_without_intent_md_rejected_when_narrative_exists(self, tmp_path):
+        """既有敘事非空＋update 帶 cards 沒帶 intent_md → 整筆拒絕，檔案不變。"""
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, self._first_update())
+        before = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+
+        followup = {"cards": [{"type": "flow", "title": "借用流程"}]}
+        with pytest.raises(DossierWriteError, match="整份重寫"):
+            write_dossier(dossier_dir, followup)
+
+        after = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert after == before, "被拒絕的 update 不應動到既有 intent.md（fail-closed）"
+
+    def test_contradictions_without_intent_md_rejected_when_narrative_exists(self, tmp_path):
+        """既有敘事非空＋update 只帶 contradictions 沒帶 intent_md → 同樣整筆拒絕。"""
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, self._first_update())
+        before = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+
+        followup = {
+            "contradictions": [{"description": "免費 vs 營收", "resolved": False}],
+        }
+        with pytest.raises(DossierWriteError, match="intent_md"):
+            write_dossier(dossier_dir, followup)
+
+        after = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert after == before
+
+    def test_blank_intent_md_also_rejected_when_narrative_exists(self, tmp_path):
+        """intent_md 帶空白字串等同沒帶：一樣會清空敘事段，也要拒絕。"""
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, self._first_update())
+
+        followup = {
+            "intent_md": "   ",  # 空白字串：渲染時等同沒有敘事
+            "cards": [{"type": "flow", "title": "借用流程"}],
+        }
+        with pytest.raises(DossierWriteError, match="整份重寫"):
+            write_dossier(dossier_dir, followup)
+
+    def test_cards_with_full_intent_md_accepted(self, tmp_path):
+        """update 帶完整 intent_md（整份重寫）→ 正常通過，敘事段更新。"""
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, self._first_update())
+
+        followup = {
+            "intent_md": "## 意圖概述（更新）\n\n擴大到整個街區。",
+            "cards": [{"type": "flow", "title": "借用流程"}],
+        }
+        write_dossier(dossier_dir, followup)  # 不應 raise
+
+        content = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert "擴大到整個街區" in content, "新敘事段應寫入"
+        assert "借用流程" in content, "新卡片應寫入"
+
+    def test_cards_without_intent_md_ok_on_fresh_dossier(self, tmp_path):
+        """全新卷宗（沒有 intent.md）帶 cards 沒帶 intent_md → 照舊允許（回歸防護）。"""
+        dossier_dir = tmp_path / "dossier"
+        update = {"cards": [{"type": "intent", "title": "第一張卡"}]}
+        write_dossier(dossier_dir, update)  # 不應 raise
+        assert (dossier_dir / "intent.md").exists()
+
+    def test_cards_without_intent_md_ok_when_existing_narrative_empty(self, tmp_path):
+        """既有 intent.md 敘事段本來就是空的（cards-only 卷宗）→ 重跑不應被擋（冪等）。"""
+        dossier_dir = tmp_path / "dossier"
+        update = {"cards": [{"type": "intent", "title": "第一張卡"}]}
+        write_dossier(dossier_dir, update)
+        write_dossier(dossier_dir, update)  # 第二次也不應 raise
+
+        content = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert "第一張卡" in content
+
+
+# ---------------------------------------------------------------------------
+# 6c. contradictions 單獨帶（沒有 cards）也要渲染矛盾區塊
+#     （現況會被略過：沒有 cards 鍵時整段 render 都不會跑）
+# ---------------------------------------------------------------------------
+
+class TestContradictionsWithoutCards:
+    def test_contradictions_only_renders_block(self, tmp_path):
+        """update 只帶 contradictions（沒有 cards 鍵）→ intent.md 要有矛盾區塊。"""
+        update = {
+            "contradictions": [
+                {"description": "escalation 排人工 vs 主管信要 owner", "resolved": False},
+            ],
+        }
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, update)
+
+        intent_path = dossier_dir / "intent.md"
+        assert intent_path.exists(), "只帶 contradictions 時 intent.md 也應被寫出"
+        content = intent_path.read_text(encoding="utf-8")
+        assert "## 矛盾（點名紀錄）" in content, "矛盾區塊不應因沒帶 cards 而被略過"
+        assert "escalation 排人工 vs 主管信要 owner" in content
+
+    def test_contradictions_with_intent_md_but_no_cards(self, tmp_path):
+        """帶 intent_md＋contradictions（沒有 cards）→ 敘事段與矛盾區塊都在。"""
+        update = {
+            "intent_md": "## 意圖概述\n\n內部客訴分流系統。",
+            "contradictions": [
+                {"description": "全自動分流 vs 保留人工回覆", "resolved": True},
+            ],
+        }
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, update)
+
+        content = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert "內部客訴分流系統" in content, "敘事段應保留"
+        assert "全自動分流 vs 保留人工回覆（已解）" in content, "已解矛盾應標（已解）"
+
+    def test_contradictions_only_rerun_idempotent(self, tmp_path):
+        """只帶 contradictions 的 update 重跑兩次，intent.md 位元相同（冪等）。"""
+        update = {
+            "contradictions": [
+                {"description": "免費服務 vs 永續營收", "resolved": False},
+            ],
+        }
+        dossier_dir = tmp_path / "dossier"
+        write_dossier(dossier_dir, update)
+        first = (dossier_dir / "intent.md").read_bytes()
+        write_dossier(dossier_dir, update)
+        second = (dossier_dir / "intent.md").read_bytes()
+        assert first == second
 
 
 # ---------------------------------------------------------------------------

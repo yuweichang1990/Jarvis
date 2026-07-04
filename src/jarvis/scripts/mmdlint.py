@@ -105,7 +105,22 @@ def lint_mmd(path: str | Path, mmdc_cmd: list[str] | None = None) -> dict:
     # 渲染到暫存目錄的 SVG；成功 = exit 0 且 SVG 確實存在
     with tempfile.TemporaryDirectory() as tmp:
         out_svg = Path(tmp) / "out.svg"
-        cmd = cmd_prefix + ["-i", str(p), "-o", str(out_svg)]
+
+        # BOM 剝除（Windows 編碼鏈掃蕩，易用性場次 6 #4）：
+        # PowerShell 的 Out-File -Encoding utf8 會在檔頭寫 BOM，交給 mmdc 會被
+        # 當成內容而解析失敗。發現 BOM 就把「剝掉 BOM 的複本」寫進暫存目錄、
+        # 改餵複本給 mmdc；輸入檔本身一個位元組都不動（不修改任何輸入檔）。
+        input_path = p
+        try:
+            raw = p.read_bytes()
+        except OSError as exc:
+            return {"ok": False, "error": f"讀取失敗：{exc}"}
+        if raw.startswith(b"\xef\xbb\xbf"):
+            stripped = Path(tmp) / f"bom-stripped-{p.name}"
+            stripped.write_bytes(raw[3:])
+            input_path = stripped
+
+        cmd = cmd_prefix + ["-i", str(input_path), "-o", str(out_svg)]
 
         try:
             proc = subprocess.run(
