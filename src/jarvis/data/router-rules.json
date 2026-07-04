@@ -15,9 +15,19 @@
     "alternatives": ["use-case", "journey"]
   },
   {
+    "when": {"phase": "intent_clarify", "intentCategory": ["business_value"]},
+    "primary": "impact-map",
+    "alternatives": ["value-stream"]
+  },
+  {
     "when": {"phase": "capability_split", "intentCategory": ["capability"]},
     "primary": "story-map",
     "alternatives": ["capability-map"]
+  },
+  {
+    "when": {"phase": "capability_split", "intentCategory": ["business_value"]},
+    "primary": "value-stream",
+    "alternatives": ["capability-map", "story-map"]
   },
   {
     "when": {"phase": "arch_design", "intentCategory": ["structure"]},

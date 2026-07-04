@@ -20,7 +20,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[2] / "schemas"
-_KNOWN_SCHEMAS = ("session", "catalog", "stage-guide", "anchored-gesture")
+_KNOWN_SCHEMAS = ("session", "catalog", "stage-guide", "anchored-gesture", "card")
 _cache: dict[str, Draft202012Validator] = {}
 
 

@@ -1,8 +1,12 @@
-"""卷宗寫入器（C-05）。
+"""卷宗寫入器（C-05 ＋ C-11）。
 
 照 spec/08 §8.2 的卷宗佈局寫檔——intent.md、diagrams/*.mmd、
 README.md 索引、.design/session.json（經 C-01 schema 驗證後才落盤）。
 只在卷宗目錄內寫（約束 O-1）；所有驗證先行、後才落盤（fail-closed）。
+
+C-11 擴充：DossierUpdate 新增選填 "cards"（Card 陣列）與 "contradictions"
+（矛盾點名陣列）；提供時在 intent.md 末尾附加三類卡片固定區塊與矛盾區塊。
+沒給 cards 時行為與 C-05 原版完全相同（回歸安全）。
 
 CLI 用法：
     python src/jarvis/scripts/dossier.py write \\
@@ -137,6 +141,137 @@ def _validate_all(
     return result
 
 
+def _validate_cards(cards: list) -> list:
+    """逐張驗證卡片（validate(obj, "card")），回傳 deep-copy 清單。
+
+    任何一張不合法 → 立即 raise SchemaValidationError（fail-closed）。
+    """
+    result: list[dict] = []
+    for i, card in enumerate(cards):
+        try:
+            result.append(validate(card, "card"))
+        except SchemaValidationError as exc:
+            raise SchemaValidationError(f"cards[{i}]: {exc}") from exc
+    return result
+
+
+# 合法的矛盾 axis 值（與 session.schema.json $defs.contradiction 一致）
+_VALID_CONTRADICTION_AXES = frozenset({"problemAndAudience", "userFlow", "businessValue"})
+# contradiction 允許的鍵集（additionalProperties=false 精神）
+_CONTRADICTION_ALLOWED_KEYS = frozenset({"description", "resolved", "axis"})
+
+
+def _validate_contradictions(contradictions: list) -> list:
+    """自行結構驗證 contradictions（沿用 session schema 的形狀）。
+
+    合法條目：{description: str(非空), resolved: bool, axis?: 列舉值}
+    任何一條違規 → raise DossierWriteError（fail-closed）。
+    回傳 deep-copy 後的清單。
+    """
+    import copy
+
+    result: list[dict] = []
+    for i, c in enumerate(contradictions):
+        if not isinstance(c, dict):
+            raise DossierWriteError(f"contradictions[{i}] 必須是物件（dict）")
+
+        # description 必填、非空字串
+        desc = c.get("description")
+        if not isinstance(desc, str) or not desc.strip():
+            raise DossierWriteError(
+                f"contradictions[{i}].description 必須是非空字串"
+            )
+
+        # resolved 必填、布林值
+        resolved = c.get("resolved")
+        if "resolved" not in c or not isinstance(resolved, bool):
+            raise DossierWriteError(
+                f"contradictions[{i}].resolved 必須是布林值（true/false）"
+            )
+
+        # axis 選填、但值必須在允許清單中
+        if "axis" in c and c["axis"] not in _VALID_CONTRADICTION_AXES:
+            raise DossierWriteError(
+                f"contradictions[{i}].axis 非法值：{c['axis']!r}；"
+                f"可用：{', '.join(sorted(_VALID_CONTRADICTION_AXES))}"
+            )
+
+        # additionalProperties=false 精神：拒絕未知欄位
+        extra = set(c.keys()) - _CONTRADICTION_ALLOWED_KEYS
+        if extra:
+            raise DossierWriteError(
+                f"contradictions[{i}] 含未知欄位：{', '.join(sorted(extra))}"
+            )
+
+        result.append(copy.deepcopy(c))
+    return result
+
+
+# 卡片狀態的中文標籤對照
+_STATUS_LABELS: dict[str, str] = {"assumption": "假設", "validated": "已驗證"}
+
+
+def _render_intent_md(
+    intent_md_text: str | None,
+    cards: list,
+    contradictions: list | None,
+) -> str:
+    """渲染 intent.md：自由文字 ＋ 三類卡片固定區塊 ＋ 矛盾區塊（選填）。
+
+    設計原則（冪等、確定性）：
+    - 純函式：同樣輸入 → 同樣輸出，每次從頭生成，不累積。
+    - 區塊順序固定：意圖卡→流程卡→價值假設卡→矛盾（點名紀錄）。
+    - 矛盾區塊只在 contradictions 非 None 且非空時出現。
+    """
+    chunks: list[str] = []
+
+    # ① 自由文字（intent_md 原文）
+    if intent_md_text:
+        chunks.append(intent_md_text.rstrip())
+
+    # ② 三類卡片固定區塊
+    sections = [
+        ("intent", "## 意圖卡"),
+        ("flow", "## 流程卡"),
+        ("value", "## 價值假設卡"),
+    ]
+    for card_type, header in sections:
+        lines: list[str] = [header]
+        for card in cards:
+            if card.get("type") != card_type:
+                continue
+            title = card["title"]
+            body = card.get("body", "")
+            line = f"- **{title}**"
+            if body:
+                line += f"：{body}"
+
+            # 價值卡：加「（狀態：假設｜已驗證）」
+            if card_type == "value":
+                status_key = card.get("status", "assumption")
+                label = _STATUS_LABELS.get(status_key, status_key)
+                line += f"（狀態：{label}）"
+
+            # unresolvedFields：加「（待釐清：欄位1、欄位2）」
+            unresolved: list[str] = card.get("unresolvedFields", [])
+            if unresolved:
+                line += f"（待釐清：{'、'.join(unresolved)}）"
+
+            lines.append(line)
+        chunks.append("\n".join(lines))
+
+    # ③ 矛盾區塊（有 contradictions 才加）
+    if contradictions:
+        lines = ["## 矛盾（點名紀錄）"]
+        for c in contradictions:
+            desc = c["description"]
+            mark = "（已解）" if c.get("resolved") else ""
+            lines.append(f"- {desc}{mark}")
+        chunks.append("\n".join(lines))
+
+    return "\n\n".join(chunks)
+
+
 def _generate_readme(dossier_abs: Path, diagrams_manifest: dict) -> int:
     """整份重生 README.md（列出文件存在狀態與所有圖表），回傳圖表列數。
 
@@ -190,22 +325,41 @@ def write_dossier(
     """卷宗寫入器主函式。
 
     update（DossierUpdate）鍵：
-      intent_md?        → intent.md 內容（str）
+      intent_md?        → intent.md 自由文字（str）
       architecture_md?  → architecture.md 內容（str）
       session?          → SessionState dict（先 validate("session") 再寫 .design/session.json）
       diagrams?         → [{catalogId, file, mermaid, approxNote?}]
+      cards?            → [Card]；提供時在 intent.md 末尾附三類卡片固定區塊
+      contradictions?   → [{description, resolved, axis?}]；提供時附矛盾點名區塊
 
     行為（fail-closed）：
-      1. 全部驗證先行（路徑安全、catalogId 存在、近似圖 approxNote、session schema）
+      1. 全部驗證先行（cards、contradictions、路徑安全、catalogId、approxNote、session schema）
       2. 所有驗證通過後才開始落盤——不落盤半套
       3. 維護 .design/diagrams.json 清單；README.md 每次整份重生（天然冪等）
+      4. 沒給 cards 時 intent.md 行為與 C-05 原版完全相同（回歸安全）
 
     回傳 WriteReport = {"written": [相對路徑...], "readme_entries": int}。
     """
     dossier_abs = Path(dossier_path).resolve()
     diagrams: list[dict] = update.get("diagrams") or []
 
-    # 解析 catalog 路徑並載入（只在有圖的情況下需要）
+    # ── Phase 1：全部驗證（不寫任何檔案）──────────────────────────────────
+
+    # 1a. 驗證卡片（C-11）：逐張 validate(obj, "card")
+    cards_provided = "cards" in update
+    validated_cards: list[dict] = []
+    if cards_provided:
+        raw_cards: list = update.get("cards") or []
+        validated_cards = _validate_cards(raw_cards)
+
+    # 1b. 驗證矛盾點名（C-11）：自行結構驗證
+    contradictions_provided = "contradictions" in update
+    validated_contradictions: list[dict] = []
+    if contradictions_provided:
+        raw_contras: list = update.get("contradictions") or []
+        validated_contradictions = _validate_contradictions(raw_contras)
+
+    # 1c. 解析 catalog 路徑並載入（只在有圖的情況下需要）
     if diagrams:
         resolved_catalog = (
             _DEFAULT_CATALOG if catalog_path is None else Path(catalog_path).resolve()
@@ -218,10 +372,10 @@ def write_dossier(
     else:
         catalog_by_id = {}
 
-    # ── 先全部驗證、不寫任何檔案 ──────────────────────────────────────────
+    # 1d. 驗證圖表路徑安全、catalogId 存在、approxNote、session schema
     validated_diagrams = _validate_all(update, dossier_abs, catalog_by_id)
 
-    # ── 驗證全部通過，開始落盤 ────────────────────────────────────────────
+    # ── Phase 2：驗證全部通過，開始落盤 ──────────────────────────────────
     written: list[str] = []
 
     # 建立骨架目錄
@@ -229,9 +383,16 @@ def write_dossier(
     (dossier_abs / ".design").mkdir(parents=True, exist_ok=True)
 
     # intent.md
-    intent_md: str | None = update.get("intent_md")
-    if intent_md is not None:
-        (dossier_abs / "intent.md").write_text(intent_md, encoding="utf-8")
+    #   - 有 cards → 渲染：自由文字 ＋ 固定卡片區塊（＋矛盾區塊）
+    #   - 無 cards → 舊行為：直接寫 intent_md 文字
+    intent_md_text: str | None = update.get("intent_md")
+    if cards_provided:
+        contras_for_render = validated_contradictions if contradictions_provided else None
+        rendered = _render_intent_md(intent_md_text, validated_cards, contras_for_render)
+        (dossier_abs / "intent.md").write_text(rendered, encoding="utf-8")
+        written.append("intent.md")
+    elif intent_md_text is not None:
+        (dossier_abs / "intent.md").write_text(intent_md_text, encoding="utf-8")
         written.append("intent.md")
 
     # architecture.md

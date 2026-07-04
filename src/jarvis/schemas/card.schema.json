@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis:card",
+  "title": "Card",
+  "description": "三類卡片（意圖卡／流程卡／價值假設卡）；價值卡（type=value）必須誠實標 assumption|validated，絕不腦補預設。（spec/08 §8.1）",
+  "type": "object",
+  "required": ["type", "title"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "enum": ["intent", "flow", "value"] },
+    "title": { "type": "string", "minLength": 1 },
+    "body": { "type": "string" },
+    "unresolvedFields": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "未問清的欄位，落盤時標「待釐清」"
+    },
+    "status": { "enum": ["assumption", "validated"] }
+  },
+  "if": { "properties": { "type": { "const": "value" } }, "required": ["type"] },
+  "then": { "required": ["status"] }
+}

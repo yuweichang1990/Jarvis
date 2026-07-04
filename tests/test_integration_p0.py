@@ -57,6 +57,31 @@ def test_router_real_rules_arch_design_data_to_er() -> None:
     assert [a["id"] for a in result["alternatives"]] == ["data-flow"]
 
 
+def test_router_p1_rules_cover_all_six_intent_diagrams() -> None:
+    """P1 覆蓋：六張意圖圖都要能從真規則表端出來（primary 或替代）。"""
+    cases = [
+        ({"phase": "intent_clarify", "intentCategory": "user_flow"}, "journey"),
+        ({"phase": "intent_clarify", "intentCategory": "who_or_pain"}, "impact-map"),
+        ({"phase": "intent_clarify", "intentCategory": "business_value"}, "impact-map"),
+        ({"phase": "capability_split", "intentCategory": "capability"}, "story-map"),
+        ({"phase": "capability_split", "intentCategory": "business_value"}, "value-stream"),
+    ]
+    reachable: set[str] = set()
+    for partial, expected_primary in cases:
+        signal = json.dumps({
+            **partial,
+            "axisMaturity": {"problemAndAudience": 0.8, "userFlow": 0.8, "businessValue": 0.8},
+        })
+        proc = _run("router.py", "--signal", signal)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(proc.stdout)
+        assert result["primary"]["id"] == expected_primary
+        reachable.add(result["primary"]["id"])
+        reachable.update(a["id"] for a in result["alternatives"])
+    assert {"journey", "impact-map", "use-case", "story-map",
+            "value-stream", "capability-map"} <= reachable
+
+
 def test_checker_violating_fixture_against_real_catalog() -> None:
     """回歸：violating fixture 的圖名必須與真目錄對得上，R1＋R3 恰好 2 條。"""
     proc = _run(
@@ -97,3 +122,15 @@ def test_stage_guide_default_base_dir() -> None:
     assert proc.returncode == 0, proc.stderr
     guide = json.loads(proc.stdout)
     assert guide["referenceQuestions"][0] == "用你自己的話跟我說，你想做什麼？"
+
+
+def test_all_intent_stages_have_stage_guides() -> None:
+    """回歸（P1 驗收抽查發現）：意圖半三站都要有 StageGuide，禁區才會隨階段載入。"""
+    for stage in ("intent_open", "intent_clarify", "capability_split"):
+        proc = _run("stage_guide.py", "--stage", stage)
+        assert proc.returncode == 0, f"{stage}: {proc.stderr}"
+        guide = json.loads(proc.stdout)
+        assert guide["stageId"] == stage
+        joined = "，".join(guide["notGoals"])
+        if stage != "intent_open":
+            assert "誘導" in joined  # 不把答案放進問句的禁區必須在場
