@@ -24,14 +24,19 @@
 | 路徑 | 是什麼 |
 |---|---|
 | `spec/` | **單一權威**：arc42 架構規格書（12 章＋已拍板的 open-questions） |
+| `src/jarvis/` | **產品本體**：技能套件（SKILL.md 主迴圈＋決定性腳本＋資料＋檢視器） |
+| `tests/` | 全部測試：單元／整合／樣本對話腳本／Playwright E2E |
+| `scripts/install-skill.ps1`（`.sh`） | 把 `src/jarvis/` 佈署到 `.claude/skills/jarvis/`（佈署品不入庫） |
+| `docs/PLAN.md` | 開發計畫：20 個元件的規格卡與派工紀錄 |
 | `docs/decisions/` | 產品與流程類的決策紀錄（架構類決策記在 `spec/09`，見該資料夾 README 的分工說明） |
-| `.claude/skills/livemap/` | 前身「活地圖」技能（程式碼→架構圖），保留作為 P4 brown-field 種子抽取的前身參考 |
+| `.claude/agents/` | 專案 subagent：`dossier-checker`（卷宗稽核）、`seed-extractor`（種子抽取） |
+| `.claude/skills/livemap/` | 前身「活地圖」技能，保留作為 P4 種子抽取的前身參考 |
 | `CLAUDE.md` | 給 AI 助理的專案工作守則 |
 
-## 四、目前狀態與下一步
+## 四、目前狀態與怎麼用
 
-- **狀態**：規格已定稿並通過審查，**尚未寫任何產品程式碼**。
-- **下一步**：照 `spec/10-quality-requirements.md` 的 P0 退出條件（10.4）動工——P0 的最小閉環是「白紙聊幾句，就產出一張開場橋接圖」。
+- **狀態**：`docs/PLAN.md` 的 20 個元件（P0–P5）已於 **2026-07-04 全數交付並通過驗收**——白紙對談產圖（P0）、意圖半六圖與卡片（P1）、架構半共同設計與閘門質詰（P2）、手繪／口述改圖（P2.5）、清洗通道與維運圖（P3）、brown-field 種子（P4）、MCP 化（P5）。527 個測試＋4 條瀏覽器 E2E 全綠。
+- **怎麼用**：跑 `scripts/install-skill.ps1`（或 `--global` 裝到所有工作區），然後在 Claude Code 對它說一句「我想做一個⋯⋯」就開始；想在圖上手繪，跑 `python .claude/skills/jarvis/scripts/viewer_server.py --dossier <卷宗>`。
 - **技術棧**：shell＋agent skill＋HTML/JS＋Python，除非其他語言有明顯優勢（見 `spec/02-constraints.md`）。
 
 ## 五、歷史沿革（一句話版）
