@@ -24,3 +24,4 @@
 |---|---|---|
 | 2026-07-03 | repo 清理、技術棧、open-questions 全收、技能命名 `jarvis`、產品定位 | [2026-07-03-repo-cleanup-and-naming.md](2026-07-03-repo-cleanup-and-naming.md) |
 | 2026-07-04 | 核准開發計畫 PLAN、目錄配置 `src/jarvis/`、mmdc 真渲染、O-3 設計階段結束 | [2026-07-04-plan-approval-and-tooling.md](2026-07-04-plan-approval-and-tooling.md) |
+| 2026-07-04 | 定位原則：把設計聊清楚——可給建議，絕不替拍板、不跳過討論、不寫程式 | [2026-07-04-design-not-code-principle.md](2026-07-04-design-not-code-principle.md) |
