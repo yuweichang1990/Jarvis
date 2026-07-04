@@ -303,6 +303,78 @@ class TestFormatPipeline:
 
 
 # ---------------------------------------------------------------------------
+# 3.4 裁決 C（2026-07-04）：style 手勢走「同一條」/api/format 管線
+#     白話：檢視器工具列的「主題」「方向」不開新端點，跟塗鴉手勢共用接力線
+#     （真改寫器 → lint → 卷宗寫入），值寫進 .mmd 文字源、可版控。
+# ---------------------------------------------------------------------------
+
+
+class TestStyleGesturePipeline:
+    @staticmethod
+    def _lint_ok(path, **kw):
+        return {"ok": True, "error": None}
+
+    def test_theme_gesture_writes_init_into_file(
+        self, dossier: Path, monkeypatch
+    ) -> None:
+        """style/theme 經真改寫器落盤：圖首多出一行 %%{init: ...}%%。"""
+        monkeypatch.setattr(viewer_server, "lint_mmd", self._lint_ok)
+        target = dossier / "diagrams" / "00-bridge.mmd"
+        with running_server(dossier) as base:
+            status, body = _post_json(
+                base + "/api/format",
+                {"file": "diagrams/00-bridge.mmd", "gestures": [
+                    {"kind": "style", "property": "theme",
+                     "value": "calm", "confidence": 1.0}
+                ]},
+            )
+        assert status == 200
+        assert body.get("ok") is True
+        first_line = target.read_text(encoding="utf-8").splitlines()[0]
+        assert first_line.startswith("%%{init:")
+        assert '"theme"' in first_line
+
+    def test_direction_gesture_flips_header(
+        self, dossier: Path, monkeypatch
+    ) -> None:
+        """style/direction 經真改寫器落盤：flowchart 標頭的方向 token 換新。"""
+        monkeypatch.setattr(viewer_server, "lint_mmd", self._lint_ok)
+        target = dossier / "diagrams" / "00-bridge.mmd"
+        with running_server(dossier) as base:
+            status, body = _post_json(
+                base + "/api/format",
+                {"file": "diagrams/00-bridge.mmd", "gestures": [
+                    {"kind": "style", "property": "direction",
+                     "value": "TB", "confidence": 1.0}
+                ]},
+            )
+        assert status == 200
+        assert body.get("ok") is True
+        text = target.read_text(encoding="utf-8")
+        assert "flowchart TB" in text
+        assert "flowchart LR" not in text
+
+    def test_unknown_theme_returns_error_and_keeps_file(
+        self, dossier: Path, monkeypatch
+    ) -> None:
+        """未知主題 → 改寫器拒絕、回 error、檔案一字不動（fail-closed）。"""
+        monkeypatch.setattr(viewer_server, "lint_mmd", self._lint_ok)
+        target = dossier / "diagrams" / "00-bridge.mmd"
+        before = target.read_text(encoding="utf-8")
+        with running_server(dossier) as base:
+            status, body = _post_json(
+                base + "/api/format",
+                {"file": "diagrams/00-bridge.mmd", "gestures": [
+                    {"kind": "style", "property": "theme",
+                     "value": "neon", "confidence": 1.0}
+                ]},
+            )
+        assert status == 200
+        assert "error" in body and "ok" not in body
+        assert target.read_text(encoding="utf-8") == before
+
+
+# ---------------------------------------------------------------------------
 # 3.5 /api/diagram 的 mtime 欄位（前端輪詢「圖被外部改了沒」的依據）
 # ---------------------------------------------------------------------------
 

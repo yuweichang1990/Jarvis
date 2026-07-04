@@ -2,14 +2,19 @@
 
 白話導讀
 --------
-使用者在圖上「亂畫」，前面的幾何對位器（C-15）已把墨水變成四種帶錨點手勢
-（AnchoredGesture）：連線、寫字、圈選、劃掉。這支模組把手勢**確定性地**翻成
-Mermaid 圖的編輯——不靠 LLM，同一份手勢每次都改出同一張圖：
+使用者在圖上「亂畫」，前面的幾何對位器（C-15）已把墨水變成帶錨點手勢
+（AnchoredGesture）：連線、寫字、圈選、劃掉，加上工具列來的版面指令（style）。
+這支模組把手勢**確定性地**翻成 Mermaid 圖的編輯——不靠 LLM，同一份手勢
+每次都改出同一張圖：
 
   - 連線（connect）→ 加一條邊；手勢帶文字就加 |標籤|。
   - 寫字（label）  → 改節點顯示文字（id 不變），或設某條邊的標籤。
   - 圈選（group）  → 建一個 subgraph（名稱可選），把成員的定義歸進去。
   - 劃掉（delete） → 刪節點（連同相連的邊），或只刪某一條邊。
+  - 版面（style）  → 語意級版面指令（2026-07-04 裁決 C）：主題色票（theme）、
+    方向（direction）、節點間距（nodeSpacing）。值寫進 Mermaid 文字源——
+    主題與間距落在圖首的 %%{init: ...}%% 行、方向落在 flowchart 標頭——
+    所以可版控、重畫不丟；像素位置仍然不保存（ADR-2 不動）。
 
 歧義先問（不變式 14）：任一手勢 confidence < 0.6 → 只回一句白話確認問句、
 完全不動原圖，等使用者確認後（confidence 視為 1.0）再進來改。
@@ -44,12 +49,16 @@ from lib.mermaid_flow import (
     SubgraphStmt,
     UnsupportedDiagramError,
     all_edges,
+    body_has_init,
     esc_node,
     fresh_id,
     has_inline_def,
     has_standalone_def,
+    init_data,
+    make_init,
     parse,
     serialize,
+    with_direction,
 )
 from lib.schema import SchemaValidationError, validate
 from sanitize import sanitize
@@ -116,6 +125,10 @@ def _validate_gesture_ids(g: dict) -> None:
     elif kind == "group":
         for m in g["members"]:
             _check_node_id(m, "group.members")
+    elif kind == "style":
+        # style 手勢沒有節點 id 欄位；property 由 schema 的 enum 把關，
+        # value 走 _apply_style 的白名單（主題表／方向表／間距範圍）。
+        pass
 
 
 # ── 手勢改寫：connect（加一條邊）───────────────────────────────────────────────
@@ -376,6 +389,136 @@ def _apply_group(diagram: Diagram, g: dict, clean_text: str | None) -> Diagram:
     return dataclasses.replace(diagram, body=tuple(body) + (subgraph,))
 
 
+# ── 手勢改寫：style（語意級版面指令，2026-07-04 裁決 C）────────────────────────
+# 白話：使用者調的是「設計語意」——整張圖的配色、要橫的還是直的、框距鬆緊——
+# 不是某個框的像素座標。值寫進文字源（init 行／標頭 token），重畫不丟、可版控。
+
+# 預設主題色票表：value（主題名）→ 完整 init 內容（theme＋themeVariables）。
+# label 是錯誤訊息與確認問句用的中文名；色票用 Mermaid 的 base 主題加自訂變數。
+_THEMES: dict[str, dict] = {
+    # 預設：交還 Mermaid 原廠配色（themeVariables 留空＝拿掉先前的自訂色票）
+    "default": {"label": "預設", "theme": "default", "themeVariables": {}},
+    # 沉穩：低飽和藍灰，適合正式評審場合
+    "calm": {
+        "label": "沉穩",
+        "theme": "base",
+        "themeVariables": {
+            "primaryColor": "#dbe4ee",
+            "primaryTextColor": "#1f2a37",
+            "primaryBorderColor": "#5b7c99",
+            "lineColor": "#5b7c99",
+            "secondaryColor": "#eef2f7",
+            "tertiaryColor": "#f7f9fb",
+        },
+    },
+    # 暖色：奶茶橘棕，適合輕鬆的腦力激盪氛圍
+    "warm": {
+        "label": "暖色",
+        "theme": "base",
+        "themeVariables": {
+            "primaryColor": "#fdebd0",
+            "primaryTextColor": "#5d4037",
+            "primaryBorderColor": "#e59866",
+            "lineColor": "#ca6f1e",
+            "secondaryColor": "#fff3e0",
+            "tertiaryColor": "#fffaf2",
+        },
+    },
+    # 灰階：黑白灰，適合列印或高對比投影
+    "mono": {
+        "label": "灰階",
+        "theme": "base",
+        "themeVariables": {
+            "primaryColor": "#e8e8e8",
+            "primaryTextColor": "#1a1a1a",
+            "primaryBorderColor": "#7a7a7a",
+            "lineColor": "#555555",
+            "secondaryColor": "#f2f2f2",
+            "tertiaryColor": "#fafafa",
+        },
+    },
+}
+
+# 方向 token 白名單（Mermaid flowchart 的四個方向；TD 是 TB 的別名，不收）
+_DIRECTIONS: tuple[str, ...] = ("LR", "TB", "RL", "BT")
+_DIRECTION_LABELS: dict[str, str] = {
+    "LR": "由左到右",
+    "TB": "由上到下",
+    "RL": "由右到左",
+    "BT": "由下到上",
+}
+
+# 節點間距允許範圍（太小擠成一團、太大版面失控）；value 必須是純整數字串
+_NODE_SPACING_MIN: int = 10
+_NODE_SPACING_MAX: int = 200
+_INT_RE = re.compile(r"^\d+$")
+
+
+def _theme_menu() -> str:
+    """可用主題的白話清單（給錯誤訊息用）。"""
+    return "、".join(f"{name}（{info['label']}）" for name, info in _THEMES.items())
+
+
+def _ensure_init_managed(diagram: Diagram) -> None:
+    """圖上已有本層不代管的 init 設定 → 拒絕 style 手勢（fail-closed）。"""
+    unmanaged_at_top = diagram.init is not None and not diagram.init.managed
+    if unmanaged_at_top or body_has_init(diagram.body):
+        raise RewriteError(
+            "這張圖已有一行手寫的 init 設定（%%{init: ...}%%），內容或位置不是"
+            "本工具代管的形式；為避免改壞你的設定，主題／方向／間距先不代改，"
+            "請直接手動調整那一行"
+        )
+
+
+def _apply_style(diagram: Diagram, g: dict, clean_text: str | None) -> Diagram:
+    """把一個 style 手勢確定性地寫進文字源（純函式、回傳新 Diagram）。
+
+    value 不是自由文字、全部走白名單驗證（主題表／方向表／間距範圍），
+    所以不需過清洗通道；clean_text 只為對齊 _DISPATCH 介面，未使用。
+    """
+    _ensure_init_managed(diagram)
+    prop = g["property"]
+    value = g["value"]
+
+    if prop == "theme":
+        if value not in _THEMES:
+            raise RewriteError(f"沒有「{value}」這個主題；可用主題：{_theme_menu()}")
+        theme = _THEMES[value]
+        data = init_data(diagram.init)
+        data.pop("themeVariables", None)  # 換主題＝整組換色票，舊變數不殘留
+        data["theme"] = theme["theme"]
+        if theme["themeVariables"]:
+            data["themeVariables"] = dict(theme["themeVariables"])
+        return dataclasses.replace(diagram, init=make_init(data))
+
+    if prop == "direction":
+        if value not in _DIRECTIONS:
+            raise RewriteError(
+                f"方向只能是 {'、'.join(_DIRECTIONS)} 四種，收到：{value!r}"
+            )
+        try:
+            new_header = with_direction(diagram.header, value)
+        except ValueError as exc:
+            raise RewriteError(str(exc)) from exc
+        return dataclasses.replace(diagram, header=new_header)
+
+    # schema 已限 property ∈ {theme, direction, nodeSpacing}，走到這裡必是間距
+    if not _INT_RE.match(value):
+        raise RewriteError(
+            f"節點間距要是 {_NODE_SPACING_MIN}–{_NODE_SPACING_MAX} 的整數，收到：{value!r}"
+        )
+    spacing = int(value)
+    if not _NODE_SPACING_MIN <= spacing <= _NODE_SPACING_MAX:
+        raise RewriteError(
+            f"節點間距超出範圍（{_NODE_SPACING_MIN}–{_NODE_SPACING_MAX}）：{spacing}"
+        )
+    data = init_data(diagram.init)
+    flowchart_cfg = dict(data.get("flowchart") or {})
+    flowchart_cfg["nodeSpacing"] = spacing
+    data["flowchart"] = flowchart_cfg
+    return dataclasses.replace(diagram, init=make_init(data))
+
+
 # ── 歧義先問：組白話確認句 ─────────────────────────────────────────────────────
 
 
@@ -401,6 +544,17 @@ def _question_for(g: dict) -> str:
         if target.startswith(_EDGE_PREFIX):
             return f"我理解成要刪掉「{target[len(_EDGE_PREFIX):]}」這條線，對嗎？"
         return f"我理解成要刪掉「{target}」這個框（連同相連的線），對嗎？"
+    if kind == "style":
+        prop = g.get("property")
+        value = str(g.get("value", ""))
+        if prop == "theme":
+            label = _THEMES.get(value, {}).get("label", value)
+            return f"我理解成要把整張圖換成「{label}」主題配色，對嗎？"
+        if prop == "direction":
+            zh = _DIRECTION_LABELS.get(value, value)
+            return f"我理解成要把整張圖的方向改成{zh}（{value}），對嗎？"
+        if prop == "nodeSpacing":
+            return f"我理解成要把框與框的間距調成 {value}，對嗎？"
     return "我不太確定你的意思，可以再說一次要改什麼嗎？"
 
 
@@ -411,6 +565,7 @@ _DISPATCH = {
     "label": _apply_label,
     "group": _apply_group,
     "delete": _apply_delete,
+    "style": _apply_style,
 }
 
 
@@ -446,7 +601,8 @@ def rewrite_mmd(
         if float(g["confidence"]) < _CONFIDENCE_THRESHOLD:
             return {"question": _question_for(g)}
 
-    # ④ 依序套用四種手勢（皆為確定性、不可變轉換）
+    # ④ 依序套用手勢（皆為確定性、不可變轉換；style 只碰 init 行與標頭，
+    #    與碰主體的四種手勢天然互不干擾，混批次時順序無關）
     for g in gestures:
         diagram = _DISPATCH[g["kind"]](diagram, g, clean_text)
 

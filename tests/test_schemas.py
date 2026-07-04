@@ -140,3 +140,22 @@ def test_group_gesture_requires_members() -> None:
 def test_unknown_schema_name_fail_closed() -> None:
     with pytest.raises(SchemaValidationError, match="未知的 schema"):
         validate({}, "nonexistent")
+
+
+# ---------- 2026-07-04 裁決 B／C 的 schema 擴充 ----------
+
+def test_style_gesture_requires_property_and_value() -> None:
+    validate({"kind": "style", "property": "theme", "value": "calm",
+              "confidence": 1.0}, "anchored-gesture")
+    with pytest.raises(SchemaValidationError):
+        validate({"kind": "style", "property": "theme", "confidence": 1.0},
+                 "anchored-gesture")
+    with pytest.raises(SchemaValidationError):
+        validate({"kind": "style", "property": "fontComicSans", "value": "x",
+                  "confidence": 1.0}, "anchored-gesture")
+
+
+def test_session_accepts_challenge_consent() -> None:
+    obj = _load("session-valid.json")
+    obj["challengeConsent"] = True
+    validate(obj, "session")

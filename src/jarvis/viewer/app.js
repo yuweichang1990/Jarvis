@@ -25,6 +25,7 @@
   // ── 狀態 ──────────────────────────────────────────────────────────────────
   let currentFile = null; // 目前這張圖的相對路徑
   let currentMtime = null; // 目前這張圖在伺服器上的最後修改時間（輪詢比對用）
+  let currentCode = ""; // 目前畫面上這張圖的 mermaid 原文（方向切換時讀標頭用）
   let svgEl = null; // 目前渲染出的 SVG
   let pendingGestures = []; // 這一輪累積的手勢
   let inkStrokes = []; // 這一輪畫過的筆畫（純畫面用）
@@ -136,6 +137,7 @@
     const id = "m" + token;
     const out = await window.mermaid.render(id, code);
     if (token !== renderToken) return; // 已有更新的渲染，這次作廢
+    currentCode = code; // 記住原文：方向切換要讀 flowchart 標頭現在的方向
     if (!preserveInk) resetInk(); // 預設清墨水；外部改圖的重繪則保留（誠實：見輪詢）
     diagramEl.innerHTML = out.svg;
     svgEl = diagramEl.querySelector("svg");
@@ -387,7 +389,7 @@
     }
   }
 
-  async function handleFormatResult(data) {
+  async function handleFormatResult(data, okMessage) {
     if (data.question) {
       showConfirm(data.question);
       return;
@@ -403,7 +405,61 @@
       // 「自己剛整理的結果」誤判成外部改動再重繪一次。
       // selectDiagram → renderMermaid 預設會清空塗鴉（不保存手擺位置，ADR-2）。
       await selectDiagram(currentFile);
-      showToast("已整理成乾淨圖", true);
+      showToast(okMessage || "已整理成乾淨圖", true);
+    }
+  }
+
+  // ── 語意級版面指令（裁決 C）：主題色票與方向切換 ──────────────────────────
+  // 白話：這兩個控制項改的是「設計語意」——整張圖的配色、要橫的還是直的——
+  // 不是像素位置。值會寫進 .mmd 文字源（圖首的 %%{init}%% 行與 flowchart 標頭），
+  // 可版控、重畫不丟；手擺的像素位置仍然不保存（ADR-2 不動）。
+  const themeSelect = $("sel-theme");
+
+  themeSelect.addEventListener("change", function () {
+    const value = themeSelect.value;
+    themeSelect.value = ""; // 用完歸位，同一個主題才能再選一次
+    if (!value) return;
+    sendStyle("theme", value, "已換上新的主題配色（已寫進圖的文字源）");
+  });
+
+  $("btn-direction").addEventListener("click", function () {
+    // 讀目前圖文字的標頭方向：直向（TB/TD/BT）→ 換橫向 LR；其餘 → 換直向 TB
+    const m = (currentCode || "").match(/\b(?:flowchart|graph)\s+([A-Za-z]{2})\b/i);
+    const dir = m ? m[1].toUpperCase() : "";
+    const vertical = dir === "TB" || dir === "TD" || dir === "BT";
+    const target = vertical ? "LR" : "TB";
+    const label = vertical ? "橫向" : "直向";
+    sendStyle("direction", target, "已把整張圖改成" + label + "（已寫進圖的文字源）");
+  });
+
+  async function sendStyle(property, value, okMessage) {
+    if (!currentFile || !svgEl) {
+      showToast("先等左邊的圖載入好，再調整版面", false);
+      return;
+    }
+    if (pendingGestures.length) {
+      // 誠實提醒：改版面會重畫並清掉塗鴉，先讓使用者處理沒送出的手勢
+      showToast(
+        "你還有沒整理的塗鴉——先按「整理」送出，或按「清塗鴉」放掉，再來調版面",
+        false
+      );
+      return;
+    }
+    try {
+      const res = await fetch("/api/format", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file: currentFile,
+          gestures: [
+            { kind: "style", property: property, value: value, confidence: 1.0 },
+          ],
+        }),
+      });
+      const data = await res.json();
+      await handleFormatResult(data, okMessage);
+    } catch (e) {
+      showToast("送出失敗：" + e.message, false);
     }
   }
 

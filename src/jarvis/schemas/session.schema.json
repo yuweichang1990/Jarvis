@@ -28,6 +28,10 @@
       "type": "string",
       "description": "卷宗根目錄（相對或絕對路徑）；省略時以 session.json 所在卷宗為準"
     },
+    "challengeConsent": {
+      "type": "boolean",
+      "description": "本場質詰概括同意（2026-07-04 裁決 B）：使用者同意「這場遇到高風險直接指出」後為 true；質詰被已讀不回一次即撤銷回 false。跨場不繼承。"
+    },
     "contradictions": {
       "type": "array",
       "items": { "$ref": "#/$defs/contradiction" }

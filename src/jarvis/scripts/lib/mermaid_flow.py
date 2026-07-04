@@ -4,11 +4,19 @@
 子圖、原樣行）」的不可變結構，並能再組回文字。它只懂 flowchart／graph；其他
 圖型（sequence、er…）一律 raise UnsupportedDiagramError（fail-closed，不硬猜）。
 
-刻意薄：只做到「反寫四種手勢需要的解析與重組」，不是完整 Mermaid 解析器。
+除了節點與邊，本層也管理兩個「整張圖的語意級版面欄位」（2026-07-04 裁決 C）：
+  - 圖首的 %%{init: {...}}%% 指令行——主題色票（theme／themeVariables）與
+    節點間距（flowchart.nodeSpacing）住在這裡；
+  - flowchart／graph 標頭上的方向 token（LR／TB／RL／BT）。
+只認得上面那幾個欄位；看不懂或多出別的欄位的 init 一律原樣保留並標記
+unmanaged，改寫層碰到會拒絕代改（fail-closed，寧可請使用者手調也不改壞）。
+
+刻意薄：只做到「反寫手勢需要的解析與重組」，不是完整 Mermaid 解析器。
 不認得的行一律當「原樣行」保留，寧可少改也不改壞。
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
@@ -86,6 +94,29 @@ _DIRECTIVE_PREFIXES: tuple[str, ...] = (
     "%%",
 )
 
+# ── 圖首 init 指令行與標頭方向（裁決 C：語意級版面欄位）────────────────────────
+
+# %%{init: {...}}%% 一整行的長相（前後可有空白；內容是一個 JSON 物件）
+_INIT_LINE_RE = re.compile(r"^%%\{\s*init\s*:\s*(?P<body>\{.*\})\s*\}%%$")
+
+# 寬鬆版 init 偵測：只要開頭長得像 %%{init（或別名 initialize）就當 init 指令行。
+# 白話：就算內容不是 JSON 物件（例如 %%{init: 'x'}%%）、或行尾拖了怪東西，
+# Mermaid 仍可能把它當設定吃進去——這種我們看不懂的一律標 unmanaged 拒絕代改，
+# 免得 style 手勢在旁邊再疊一行新 init，兩行設定互相打架。
+_INIT_LOOSE_RE = re.compile(r"^%%\{\s*init(?:ialize)?\b")
+
+# managed init 允許的欄位——超出這張表就整行不代管（fail-closed）
+_INIT_TOP_KEYS: tuple[str, ...] = ("theme", "themeVariables", "flowchart")
+_INIT_FLOWCHART_KEYS: tuple[str, ...] = ("nodeSpacing",)
+
+# flowchart／graph 標頭：關鍵字＋（可省略的）方向 token＋（可省略的）尾分號。
+# 方向 token 只認 Mermaid 的五種寫法（含 TB 的別名 TD）——標頭若還跟著別的
+# 東西（例如單行寫法 graph LR;A-->B 把語句黏在後面），改方向會把它整段換掉、
+# 默默毀掉內容，所以長相不在這張表的一律拒絕代改（fail-closed）。
+_HEADER_RE = re.compile(
+    r"(?i)^(?P<kw>flowchart|graph)(?:\s+(?P<dir>LR|RL|TB|TD|BT))?(?P<semi>;?)$"
+)
+
 
 # ── 不可變資料結構（改寫一律回傳新物件）────────────────────────────────────────
 
@@ -138,13 +169,35 @@ class RawStmt:
 
 
 @dataclass(frozen=True)
+class InitDirective:
+    """圖首的 %%{init: {...}}%% 指令行（Mermaid 的整圖設定，例如主題色票）。
+
+    managed=True：內容解析成功、且只含本層管理的欄位（theme／themeVariables／
+    flowchart.nodeSpacing）；data_json 是正規化（雙引號）後的 JSON 字串，
+    改寫層用 init_data()／make_init() 讀寫它。
+    managed=False：看不懂或含別的欄位——raw 原樣保留、絕不代改（fail-closed）。
+    raw=None：init 行不在圖的第一行（散落在註解區或主體），位置由 prefix／body
+    原樣保管；這種也視為 unmanaged，只是序列化時不再輸出第二份。
+    """
+
+    raw: str | None
+    managed: bool
+    data_json: str = "{}"
+
+
+@dataclass(frozen=True)
 class Diagram:
-    """一張解析後的圖：標頭前的原樣行、標頭行、主體語句、偵測到的基準縮排。"""
+    """一張解析後的圖：標頭前的原樣行、標頭行、主體語句、偵測到的基準縮排。
+
+    init 是圖首的 %%{init: ...}%% 指令行（沒有就 None）；managed 的 init
+    已從 prefix 抽出，序列化時由 serialize 放回第一行。
+    """
 
     prefix: tuple[str, ...]
     header: str
     body: tuple[object, ...]
     base_indent: str
+    init: InitDirective | None = None
 
 
 # ── 文字逃逸（讓任意標籤都能安全塞進 Mermaid 語法）──────────────────────────────
@@ -197,7 +250,151 @@ def parse(mmd: str) -> Diagram:
 
     body, _ = _parse_block(lines, i, top_level=True)
     base_indent = _detect_indent(body)
-    return Diagram(tuple(prefix), header, tuple(body), base_indent)
+    init, rest_prefix = _extract_init(prefix)
+    return Diagram(
+        prefix=tuple(rest_prefix),
+        header=header,
+        body=tuple(body),
+        base_indent=base_indent,
+        init=init,
+    )
+
+
+# ── init 指令行：解析、讀寫、序列化 ─────────────────────────────────────────────
+
+
+def _extract_init(prefix: list[str]) -> tuple[InitDirective | None, list[str]]:
+    """從標頭前的原樣行抽出圖首 init 指令，回傳（init，剩餘 prefix）。
+
+    規則（fail-closed）：只有「檔案第一行」的 init 會被接手管理（Mermaid 慣例
+    init 放圖首）。init 出現在其他位置、或不只一行 → 全部原樣留在 prefix，
+    並回一個 raw=None 的 unmanaged 標記，讓 style 手勢知道要拒絕。
+    """
+    def _is_init(line: str) -> bool:
+        # 用寬鬆版偵測：長得像 init 但形狀不標準的也要抓到（交給 unmanaged 拒絕）
+        return _INIT_LOOSE_RE.match(line.strip()) is not None
+
+    first_is_init = bool(prefix) and _is_init(prefix[0])
+    rest = prefix[1:] if first_is_init else prefix
+    if any(_is_init(line) for line in rest):
+        # 位置或數量不合慣例：一概不代管（原樣保留，序列化時不另外輸出）
+        return InitDirective(raw=None, managed=False), prefix
+    if not first_is_init:
+        return None, prefix
+    return _parse_init_line(prefix[0]), prefix[1:]
+
+
+def _parse_init_line(line: str) -> InitDirective:
+    """把一行 %%{init: {...}}%% 解析成 InitDirective（解析不了 → unmanaged）。"""
+    m = _INIT_LINE_RE.match(line.strip())
+    if m is None:
+        # 寬鬆偵測抓到、但不是「單行 JSON 物件」的標準形狀（例如 %%{init: 'x'}%%
+        # 或行尾拖了別的東西）→ 原樣保留、不代管（fail-closed）
+        return InitDirective(raw=line, managed=False)
+    body = m.group("body")
+    data: dict | None = None
+    # Mermaid 接受單引號 JSON；先照原樣試，不行再把單引號正規化成雙引號試一次
+    for candidate in (body, body.replace("'", '"')):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            data = parsed
+        break
+    if data is None or not _is_managed_init(data):
+        return InitDirective(raw=line, managed=False)
+    return InitDirective(
+        raw=line,
+        managed=True,
+        data_json=json.dumps(_ordered_init(data), ensure_ascii=False),
+    )
+
+
+def _is_managed_init(data: dict) -> bool:
+    """init 內容是否「只含本層管理的欄位、且型別都對」。有一點不對就不代管。"""
+    if not all(isinstance(k, str) and k in _INIT_TOP_KEYS for k in data):
+        return False
+    theme = data.get("theme")
+    if theme is not None and not isinstance(theme, str):
+        return False
+    tv = data.get("themeVariables")
+    if tv is not None and not (
+        isinstance(tv, dict)
+        and all(
+            isinstance(k, str) and isinstance(v, (str, int, float, bool))
+            for k, v in tv.items()
+        )
+    ):
+        return False
+    fc = data.get("flowchart")
+    if fc is not None:
+        if not isinstance(fc, dict) or not all(k in _INIT_FLOWCHART_KEYS for k in fc):
+            return False
+        spacing = fc.get("nodeSpacing")
+        # bool 是 int 的子型別，要特別排除（True 不是合法間距）
+        if spacing is not None and (isinstance(spacing, bool) or not isinstance(spacing, int)):
+            return False
+    return True
+
+
+def _ordered_init(data: dict) -> dict:
+    """把 init 內容整理成固定欄位順序（theme→themeVariables→flowchart），
+    並丟掉空值——輸出才會決定性、冪等（同輸入永遠同字串）。"""
+    out: dict = {}
+    for key in _INIT_TOP_KEYS:
+        value = data.get(key)
+        if value in (None, {}, ""):
+            continue
+        out[key] = value
+    return out
+
+
+def init_data(init: InitDirective | None) -> dict:
+    """讀出 managed init 的結構化內容（每次重新解析＝呼叫端拿到獨立副本）。
+
+    沒有 init、或 unmanaged → 空 dict（呼叫端自行決定要不要拒絕）。
+    """
+    if init is None or not init.managed:
+        return {}
+    return json.loads(init.data_json)
+
+
+def make_init(data: dict) -> InitDirective | None:
+    """從結構化內容組出 managed init；內容清空 → None（不輸出 init 行）。"""
+    ordered = _ordered_init(data)
+    if not ordered:
+        return None
+    data_json = json.dumps(ordered, ensure_ascii=False)
+    return InitDirective(raw="%%{init: " + data_json + "}%%", managed=True, data_json=data_json)
+
+
+def body_has_init(stmts: tuple[object, ...] | list[object]) -> bool:
+    """主體（標頭之後）是否混進了 init 指令行。
+
+    白話：Mermaid 其實整份文字裡的 init 都會生效。init 沒放在圖首是很少見的
+    寫法，本層不代管——改寫層看到要拒絕 style 手勢，免得寫出兩行互相打架的設定。
+    """
+    for s in stmts:
+        if isinstance(s, RawStmt) and _INIT_LOOSE_RE.match(s.text.strip()):
+            return True
+        if isinstance(s, SubgraphStmt) and body_has_init(s.body):
+            return True
+    return False
+
+
+def with_direction(header: str, direction: str) -> str:
+    """回傳把 flowchart／graph 標頭的方向 token 換成 direction 的新標頭。
+
+    標頭長相看不懂（關鍵字後面跟的不是方向 token——例如單行寫法把語句黏在
+    分號後面）→ raise ValueError，呼叫端自行轉成拒絕訊息（fail-closed，
+    不硬猜著改，免得把標頭後面黏著的內容默默換掉）。
+    既有的尾分號（graph LR; 的常見寫法）照樣保留，改動最小化。
+    """
+    m = _HEADER_RE.match(header.strip())
+    if m is None:
+        raise ValueError(f"看不懂圖標頭的寫法，無法改方向：{header!r}")
+    return f"{m.group('kw')} {direction}{m.group('semi')}"
 
 
 def _parse_block(
@@ -370,7 +567,11 @@ def _detect_indent(body: list[object]) -> str:
 
 
 def serialize(d: Diagram) -> str:
-    out: list[str] = list(d.prefix)
+    out: list[str] = []
+    # init 指令行放回檔案第一行（raw=None 代表原位在 prefix／body，不重複輸出）
+    if d.init is not None and d.init.raw is not None:
+        out.append(d.init.raw)
+    out.extend(d.prefix)
     out.append(d.header)
     for s in d.body:
         out.append(render_stmt(s))

@@ -57,6 +57,19 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: #63b0ff; }
 button.ghost { background: transparent; }
 
+/* 工具列下拉（主題色票）：外觀對齊按鈕 */
+select {
+  font: inherit;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: #222834;
+  color: var(--fg);
+  transition: background .12s ease, border-color .12s ease;
+}
+select:hover { background: #2b3340; }
+
 #stage { display: flex; height: calc(100% - 57px); }
 
 #gallery {

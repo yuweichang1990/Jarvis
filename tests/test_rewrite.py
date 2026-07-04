@@ -640,6 +640,388 @@ class TestBomToleranceCli:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# 裁決 C（2026-07-04）：style 手勢——語意級版面指令
+# 白話：使用者說「換沉穩配色」「改成直向」「框距拉開一點」，這些是「設計語意」
+# 不是像素座標。值寫進 Mermaid 文字源（圖首的 %%{init: ...}%% 指令行與
+# flowchart 標頭的方向 token），可版控、重畫不丟；像素位置仍不可存（ADR-2 不動）。
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def _style(prop: str, value: str, confidence: float = 1.0) -> dict:
+    """組一個 style 手勢（測試專用小工具）。"""
+    return {"kind": "style", "property": prop, "value": value, "confidence": confidence}
+
+
+# 圖首 init 壞掉（unquoted key，連單引號正規化都救不回）→ unmanaged
+UNMANAGED_INIT_MMD = """%%{init: {theme: broken}}%%
+flowchart LR
+    A["應用程式"]
+    B["媒合"]
+    A --> B
+"""
+
+# 圖首 init 含本層不管理的欄位（logLevel）→ 同樣視為 unmanaged（fail-closed）
+FOREIGN_INIT_MMD = """%%{init: {"logLevel": 1, "theme": "dark"}}%%
+flowchart LR
+    A --> B
+"""
+
+# 圖首 init 用單引號寫（Mermaid 接受的常見寫法）→ 正規化後可管理
+MANAGED_INIT_MMD = """%%{init: {'theme': 'forest'}}%%
+flowchart LR
+    A["應用程式"]
+    B["媒合"]
+    A --> B
+"""
+
+# init 混進主體（標頭之後）——位置不合慣例，style 手勢要拒絕
+BODY_INIT_MMD = """flowchart LR
+    A --> B
+    %%{init: {"theme": "dark"}}%%
+"""
+
+
+class TestStyleTheme:
+    """property=theme：value 必須在預設色票表 _THEMES；寫進 init 行且冪等。"""
+
+    def test_expected_four_themes_exist(self) -> None:
+        # 測試用的主題清單與模組常數保持同步（至少四組）
+        assert {"default", "calm", "warm", "mono"} <= set(rewrite._THEMES)
+
+    def test_theme_writes_init_line_and_keeps_body(self) -> None:
+        new = rewrite_mmd(BASIC_MMD, [_style("theme", "calm")])["new_mmd"]
+        first = new.splitlines()[0]
+        assert first.startswith("%%{init:")
+        assert '"theme"' in first and '"themeVariables"' in first
+        # 主體一個字都不能變
+        assert 'A["應用程式"]' in new
+        assert "A --> B" in new and "B --> C" in new
+
+    def test_theme_idempotent(self) -> None:
+        out1 = rewrite_mmd(BASIC_MMD, [_style("theme", "warm")])["new_mmd"]
+        out2 = rewrite_mmd(out1, [_style("theme", "warm")])["new_mmd"]
+        assert out1 == out2
+
+    def test_theme_replaces_previous_palette(self) -> None:
+        """換主題＝整組換色票：舊主題的變數不得殘留。"""
+        calm = rewrite_mmd(BASIC_MMD, [_style("theme", "calm")])["new_mmd"]
+        warm = rewrite_mmd(calm, [_style("theme", "warm")])["new_mmd"]
+        calm_primary = rewrite._THEMES["calm"]["themeVariables"]["primaryColor"]
+        warm_primary = rewrite._THEMES["warm"]["themeVariables"]["primaryColor"]
+        assert warm_primary in warm
+        assert calm_primary not in warm
+
+    def test_theme_default_resets_palette(self) -> None:
+        """套回 default＝拿掉自訂色票（init 不留 themeVariables）。"""
+        calm = rewrite_mmd(BASIC_MMD, [_style("theme", "calm")])["new_mmd"]
+        back = rewrite_mmd(calm, [_style("theme", "default")])["new_mmd"]
+        first = back.splitlines()[0]
+        assert first.startswith("%%{init:")
+        assert '"theme": "default"' in first
+        assert "themeVariables" not in back
+
+    def test_theme_replaces_managed_single_quote_init(self) -> None:
+        """既有單引號 init（可管理）→ 換主題時整行重寫、舊值不殘留。"""
+        new = rewrite_mmd(MANAGED_INIT_MMD, [_style("theme", "mono")])["new_mmd"]
+        assert "forest" not in new
+        assert new.splitlines()[0].startswith("%%{init:")
+
+    def test_unknown_theme_rejected_with_menu(self) -> None:
+        with pytest.raises(RewriteError, match="calm"):
+            rewrite_mmd(BASIC_MMD, [_style("theme", "neon")])
+
+
+class TestStyleDirection:
+    """property=direction：value ∈ {LR,TB,RL,BT}；改 flowchart 標頭 token。"""
+
+    def test_direction_changes_header_token(self) -> None:
+        new = rewrite_mmd(BASIC_MMD, [_style("direction", "TB")])["new_mmd"]
+        assert "flowchart TB" in new
+        assert "flowchart LR" not in new
+        assert "A --> B" in new  # 主體不變
+
+    def test_direction_idempotent(self) -> None:
+        out1 = rewrite_mmd(BASIC_MMD, [_style("direction", "TB")])["new_mmd"]
+        out2 = rewrite_mmd(out1, [_style("direction", "TB")])["new_mmd"]
+        assert out1 == out2
+
+    def test_direction_preserves_graph_keyword(self) -> None:
+        mmd = "graph TD\n    A --> B\n"
+        new = rewrite_mmd(mmd, [_style("direction", "LR")])["new_mmd"]
+        assert new.startswith("graph LR")
+
+    def test_direction_appended_when_header_bare(self) -> None:
+        mmd = "flowchart\n    A --> B\n"
+        new = rewrite_mmd(mmd, [_style("direction", "BT")])["new_mmd"]
+        assert new.startswith("flowchart BT")
+
+    @pytest.mark.parametrize("bad", ["UP", "lr", "TD", "LR "])
+    def test_invalid_direction_rejected(self, bad: str) -> None:
+        # 白名單只收 LR/TB/RL/BT 四個大寫 token（TD 請寫 TB，fail-closed 不代猜）
+        with pytest.raises(RewriteError):
+            rewrite_mmd(BASIC_MMD, [_style("direction", bad)])
+
+
+class TestStyleNodeSpacing:
+    """property=nodeSpacing：value 是 10–200 的整數字串，寫進 init flowchart。"""
+
+    def test_node_spacing_writes_init(self) -> None:
+        new = rewrite_mmd(BASIC_MMD, [_style("nodeSpacing", "80")])["new_mmd"]
+        first = new.splitlines()[0]
+        assert first.startswith("%%{init:")
+        assert '"nodeSpacing": 80' in first
+
+    def test_node_spacing_idempotent(self) -> None:
+        out1 = rewrite_mmd(BASIC_MMD, [_style("nodeSpacing", "80")])["new_mmd"]
+        out2 = rewrite_mmd(out1, [_style("nodeSpacing", "80")])["new_mmd"]
+        assert out1 == out2
+
+    @pytest.mark.parametrize("edge_value", ["10", "200"])
+    def test_node_spacing_boundaries_accepted(self, edge_value: str) -> None:
+        new = rewrite_mmd(BASIC_MMD, [_style("nodeSpacing", edge_value)])["new_mmd"]
+        assert f'"nodeSpacing": {edge_value}' in new
+
+    @pytest.mark.parametrize("bad", ["9", "201", "500", "abc", "12.5", "-20", ""])
+    def test_node_spacing_out_of_range_rejected(self, bad: str) -> None:
+        gesture = _style("nodeSpacing", bad)
+        if bad == "":
+            # 空字串連 schema（minLength 1）都過不了
+            with pytest.raises(SchemaValidationError):
+                rewrite_mmd(BASIC_MMD, [gesture])
+        else:
+            with pytest.raises(RewriteError):
+                rewrite_mmd(BASIC_MMD, [gesture])
+
+    def test_node_spacing_keeps_theme(self) -> None:
+        """先套主題再調間距：兩者要同時活在 init 行裡。"""
+        themed = rewrite_mmd(BASIC_MMD, [_style("theme", "calm")])["new_mmd"]
+        both = rewrite_mmd(themed, [_style("nodeSpacing", "60")])["new_mmd"]
+        first = both.splitlines()[0]
+        assert '"theme"' in first and '"nodeSpacing": 60' in first
+
+    def test_theme_after_spacing_keeps_spacing(self) -> None:
+        """反向順序：先調間距再換主題，間距不能被洗掉。"""
+        spaced = rewrite_mmd(BASIC_MMD, [_style("nodeSpacing", "60")])["new_mmd"]
+        both = rewrite_mmd(spaced, [_style("theme", "calm")])["new_mmd"]
+        assert '"nodeSpacing": 60' in both
+
+
+class TestStyleUnmanagedInit:
+    """解析不了／不歸本層管的既有 init → style 手勢一律拒絕（fail-closed）。"""
+
+    @pytest.mark.parametrize(
+        "gesture",
+        [_style("theme", "calm"), _style("direction", "TB"), _style("nodeSpacing", "80")],
+        ids=["theme", "direction", "nodeSpacing"],
+    )
+    def test_unparseable_init_rejects_all_style_gestures(self, gesture: dict) -> None:
+        with pytest.raises(RewriteError, match="init"):
+            rewrite_mmd(UNMANAGED_INIT_MMD, [gesture])
+
+    def test_foreign_key_init_rejected(self) -> None:
+        with pytest.raises(RewriteError):
+            rewrite_mmd(FOREIGN_INIT_MMD, [_style("theme", "calm")])
+
+    def test_init_inside_body_rejected(self) -> None:
+        with pytest.raises(RewriteError):
+            rewrite_mmd(BODY_INIT_MMD, [_style("theme", "calm")])
+
+    def test_other_gestures_still_work_and_preserve_unmanaged_init(self) -> None:
+        """unmanaged init 只擋 style；其他手勢照常，且 init 行一字不動。"""
+        gestures = [{"kind": "connect", "from": "A", "to": "B", "confidence": 1.0}]
+        new = rewrite_mmd(UNMANAGED_INIT_MMD, gestures)["new_mmd"]
+        assert new.splitlines()[0] == "%%{init: {theme: broken}}%%"
+
+
+class TestInitRoundTrip:
+    """parse→serialize round-trip：無 init／managed init／unmanaged init 三種都不變形。"""
+
+    def test_no_init_roundtrip_unchanged(self) -> None:
+        from lib import mermaid_flow
+
+        assert mermaid_flow.serialize(mermaid_flow.parse(BASIC_MMD)) == BASIC_MMD
+
+    def test_managed_init_roundtrip_unchanged(self) -> None:
+        from lib import mermaid_flow
+
+        out = mermaid_flow.serialize(mermaid_flow.parse(MANAGED_INIT_MMD))
+        assert out == MANAGED_INIT_MMD  # 單引號寫法也原樣保留（沒動就不改）
+
+    def test_unmanaged_init_roundtrip_unchanged(self) -> None:
+        from lib import mermaid_flow
+
+        out = mermaid_flow.serialize(mermaid_flow.parse(UNMANAGED_INIT_MMD))
+        assert out == UNMANAGED_INIT_MMD
+
+
+# 內容不是 JSON 物件的 init（Mermaid 仍可能吃它）→ 也要標 unmanaged 拒絕代改，
+# 不能當普通註解跳過、再往上疊一行新 init（對抗式審查 2026-07-04 抓到的洞）
+NONJSON_INIT_MMD = """%%{init: 'huh'}%%
+flowchart LR
+    A --> B
+"""
+
+
+class TestStyleRejectsInitLookalikes:
+    """長得像 init 但形狀不標準的行：style 拒絕、round-trip 不變形、其他手勢照常。"""
+
+    def test_non_object_init_rejected_for_style(self) -> None:
+        with pytest.raises(RewriteError, match="init"):
+            rewrite_mmd(NONJSON_INIT_MMD, [_style("theme", "calm")])
+
+    def test_trailing_garbage_init_rejected_for_style(self) -> None:
+        mmd = '%%{init: {"theme": "dark"}}%% tail\nflowchart LR\n    A --> B\n'
+        with pytest.raises(RewriteError, match="init"):
+            rewrite_mmd(mmd, [_style("nodeSpacing", "80")])
+
+    def test_non_object_init_roundtrip_unchanged(self) -> None:
+        from lib import mermaid_flow
+
+        assert mermaid_flow.serialize(mermaid_flow.parse(NONJSON_INIT_MMD)) == NONJSON_INIT_MMD
+
+    def test_non_object_init_untouched_by_other_gestures(self) -> None:
+        connect = {"kind": "connect", "from": "A", "to": "B", "confidence": 1.0}
+        new = rewrite_mmd(NONJSON_INIT_MMD, [connect])["new_mmd"]
+        assert new.splitlines()[0] == "%%{init: 'huh'}%%"
+
+
+class TestDirectionHeaderSafety:
+    """方向手勢只能換「乾淨的方向 token」；標頭黏著別的內容一律拒絕（不毀資料）。"""
+
+    def test_direction_rejects_statements_glued_after_semicolon(self) -> None:
+        """單行寫法 graph LR;A-->B：改方向不得把 A-->B 默默砍掉（對抗式審查抓到的資料毀損）。"""
+        with pytest.raises(RewriteError, match="標頭"):
+            rewrite_mmd("graph LR;A-->B\n", [_style("direction", "TB")])
+
+    def test_direction_keeps_trailing_semicolon(self) -> None:
+        new = rewrite_mmd("graph LR;\n    A --> B\n", [_style("direction", "TB")])["new_mmd"]
+        assert new.splitlines()[0] == "graph TB;"
+        assert "A --> B" in new
+
+    def test_direction_rejects_unknown_header_token(self) -> None:
+        with pytest.raises(RewriteError, match="標頭"):
+            rewrite_mmd("graph XX\n    A --> B\n", [_style("direction", "TB")])
+
+    def test_direction_accepts_td_alias_in_existing_header(self) -> None:
+        """既有標頭寫 TD（TB 的別名）→ 可以被換成別的方向。"""
+        new = rewrite_mmd("flowchart TD\n    A --> B\n", [_style("direction", "LR")])["new_mmd"]
+        assert new.splitlines()[0] == "flowchart LR"
+
+
+class TestStyleMixedAndAmbiguity:
+    """與其他手勢混用順序無關；低信心照走「先問不改」。"""
+
+    def test_style_and_connect_batch_order_independent(self) -> None:
+        style = _style("theme", "warm")
+        connect = {"kind": "connect", "from": "A", "to": "C", "confidence": 1.0}
+        out1 = rewrite_mmd(BASIC_MMD, [style, connect])["new_mmd"]
+        out2 = rewrite_mmd(BASIC_MMD, [connect, style])["new_mmd"]
+        assert out1 == out2
+        assert "A --> C" in out1
+        assert out1.splitlines()[0].startswith("%%{init:")
+
+    def test_style_and_delete_batch_order_independent(self) -> None:
+        style = _style("theme", "mono")
+        delete = {"kind": "delete", "target": "C", "confidence": 1.0}
+        out1 = rewrite_mmd(BASIC_MMD, [style, delete])["new_mmd"]
+        out2 = rewrite_mmd(BASIC_MMD, [delete, style])["new_mmd"]
+        assert out1 == out2
+        assert out1.splitlines()[0].startswith("%%{init:")
+        assert "歸還確認" not in out1 and "B --> C" not in out1  # C 已被刪、init 照樣寫入
+
+    def test_low_confidence_style_returns_question(self) -> None:
+        result = rewrite_mmd(BASIC_MMD, [_style("theme", "calm", confidence=0.4)])
+        assert "question" in result and "new_mmd" not in result
+        assert "主題" in result["question"]
+
+    def test_low_confidence_direction_question_mentions_direction(self) -> None:
+        result = rewrite_mmd(BASIC_MMD, [_style("direction", "TB", confidence=0.3)])
+        assert "question" in result
+        assert "方向" in result["question"]
+
+    def test_style_missing_property_fails_schema(self) -> None:
+        with pytest.raises(SchemaValidationError):
+            rewrite_mmd(BASIC_MMD, [{"kind": "style", "value": "calm", "confidence": 1.0}])
+
+    def test_style_missing_value_fails_schema(self) -> None:
+        with pytest.raises(SchemaValidationError):
+            rewrite_mmd(BASIC_MMD, [{"kind": "style", "property": "theme", "confidence": 1.0}])
+
+    def test_style_unknown_property_fails_schema(self) -> None:
+        with pytest.raises(SchemaValidationError):
+            rewrite_mmd(
+                BASIC_MMD,
+                [{"kind": "style", "property": "layout", "value": "x", "confidence": 1.0}],
+            )
+
+    def test_style_deterministic(self) -> None:
+        gestures = [_style("theme", "mono"), _style("nodeSpacing", "50")]
+        a = rewrite_mmd(BASIC_MMD, gestures)["new_mmd"]
+        b = rewrite_mmd(BASIC_MMD, gestures)["new_mmd"]
+        assert a == b
+
+
+class TestStyleCli:
+    """CLI：style 手勢照常走 --gestures；語意拒絕 exit 2。"""
+
+    def test_cli_style_theme_returns_new_mmd(self) -> None:
+        gestures = json.dumps([_style("theme", "mono")], ensure_ascii=False)
+        proc = _run_cli(
+            ["--mmd", str(FIXTURES / "flow-basic.mmd"), "--gestures", gestures]
+        )
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["new_mmd"].startswith("%%{init:")
+
+    def test_cli_unknown_theme_exits_2(self) -> None:
+        gestures = json.dumps([_style("theme", "neon")], ensure_ascii=False)
+        proc = _run_cli(
+            ["--mmd", str(FIXTURES / "flow-basic.mmd"), "--gestures", gestures]
+        )
+        assert proc.returncode == 2
+        assert "RewriteError" in proc.stderr
+
+    def test_cli_out_of_range_spacing_exits_2(self) -> None:
+        gestures = json.dumps([_style("nodeSpacing", "999")], ensure_ascii=False)
+        proc = _run_cli(
+            ["--mmd", str(FIXTURES / "flow-basic.mmd"), "--gestures", gestures]
+        )
+        assert proc.returncode == 2
+
+
+# 每個主題都要真的渲染一次（slow）——色票表是要交給使用者用的，不能只驗字串
+@pytest.mark.slow
+@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.parametrize("theme", ["calm", "default", "mono", "warm"])
+def test_theme_outputs_pass_mmdlint(theme: str, tmp_path: Path) -> None:
+    import mmdlint  # 延後匯入，避免無 mmdc 環境時觸發
+
+    new = rewrite_mmd(BASIC_MMD, [_style("theme", theme)])["new_mmd"]
+    mmd_file = tmp_path / f"theme_{theme}.mmd"
+    mmd_file.write_text(new, encoding="utf-8")
+    result = mmdlint.lint_mmd(mmd_file)
+    assert result["ok"], f"主題 {theme} 產出無法渲染：{result['error']}\n---\n{new}"
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+def test_style_combo_passes_mmdlint(tmp_path: Path) -> None:
+    """主題＋方向＋間距三種 style 同批套用，產出也要真的畫得出來。"""
+    import mmdlint
+
+    gestures = [
+        _style("theme", "calm"),
+        _style("direction", "TB"),
+        _style("nodeSpacing", "80"),
+    ]
+    new = rewrite_mmd(BASIC_MMD, gestures)["new_mmd"]
+    mmd_file = tmp_path / "style_combo.mmd"
+    mmd_file.write_text(new, encoding="utf-8")
+    result = mmdlint.lint_mmd(mmd_file)
+    assert result["ok"], f"style 組合產出無法渲染：{result['error']}\n---\n{new}"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # 節點 id 白名單（審查 MEDIUM 的補強：id 是語法位置不是資料，格式不合一律拒絕）
 # ──────────────────────────────────────────────────────────────────────────────
 class TestNodeIdValidation:

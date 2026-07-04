@@ -16,6 +16,15 @@
       </div>
     </div>
     <div class="controls">
+      <!-- 語意級版面指令（裁決 C）：改的是整張圖的配色與方向，值寫進圖的文字源 -->
+      <select id="sel-theme" title="換一組主題配色（會寫進圖的文字檔，重畫不丟）">
+        <option value="" selected>主題色…</option>
+        <option value="default">預設</option>
+        <option value="calm">沉穩</option>
+        <option value="warm">暖色</option>
+        <option value="mono">灰階</option>
+      </select>
+      <button id="btn-direction" class="ghost" title="整張圖在「橫向」與「直向」之間切換">⇄ 換方向</button>
       <button id="btn-clear" class="ghost" title="清掉這次的塗鴉">↺ 清塗鴉</button>
       <button id="btn-format" class="primary" title="把塗鴉整理成乾淨圖">整理 / format</button>
     </div>
