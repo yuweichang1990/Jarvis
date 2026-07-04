@@ -1,0 +1,7 @@
+{
+  "diagrams/00-bridge.mmd": {
+    "catalogId": "bridge",
+    "name": "開場橋接圖",
+    "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似"
+  }
+}

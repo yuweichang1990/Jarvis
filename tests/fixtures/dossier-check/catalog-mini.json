@@ -1,0 +1,23 @@
+[
+  {
+    "id": "bridge",
+    "name": "開場橋接圖",
+    "half": "intent",
+    "phase": "intent_open",
+    "mermaidType": "flowchart",
+    "fidelity": "approximate",
+    "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似",
+    "seed": "none",
+    "priority": "P0"
+  },
+  {
+    "id": "er",
+    "name": "ER 圖",
+    "half": "architecture",
+    "phase": "arch_design",
+    "mermaidType": "erDiagram",
+    "fidelity": "native",
+    "seed": "medium",
+    "priority": "P2"
+  }
+]

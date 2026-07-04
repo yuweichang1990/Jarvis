@@ -1,0 +1,24 @@
+{
+  "phase": "intent_open",
+  "axisMaturity": {
+    "problemAndAudience": 0.5,
+    "userFlow": 0.3,
+    "businessValue": 0.2
+  },
+  "intentCategory": "unclear",
+  "cards": [
+    {
+      "type": "intent",
+      "title": "工具借用",
+      "unresolvedFields": ["面交安全", "信用評分"]
+    }
+  ],
+  "diagrams": [
+    {
+      "catalogId": "bridge",
+      "file": "diagrams/00-bridge.mmd",
+      "state": "rendered"
+    }
+  ],
+  "challenges": []
+}

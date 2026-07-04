@@ -1,0 +1,18 @@
+{
+  "phase": "intent_open",
+  "axisMaturity": {
+    "problemAndAudience": 0.5,
+    "userFlow": 0.3,
+    "businessValue": 0.2
+  },
+  "intentCategory": "unclear",
+  "cards": [],
+  "diagrams": [
+    {
+      "catalogId": "bridge",
+      "file": "diagrams/00-bridge.mmd",
+      "state": "rendered"
+    }
+  ],
+  "challenges": []
+}
