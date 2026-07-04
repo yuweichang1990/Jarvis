@@ -126,7 +126,7 @@ def test_stage_guide_default_base_dir() -> None:
 
 def test_all_intent_stages_have_stage_guides() -> None:
     """回歸（P1 驗收抽查發現）：意圖半三站都要有 StageGuide，禁區才會隨階段載入。"""
-    for stage in ("intent_open", "intent_clarify", "capability_split"):
+    for stage in ("intent_open", "intent_clarify", "capability_split", "arch_design"):
         proc = _run("stage_guide.py", "--stage", stage)
         assert proc.returncode == 0, f"{stage}: {proc.stderr}"
         guide = json.loads(proc.stdout)

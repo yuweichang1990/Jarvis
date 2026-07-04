@@ -1,4 +1,4 @@
-"""卷宗寫入器（C-05 ＋ C-11）。
+"""卷宗寫入器（C-05 ＋ C-11 ＋ C-13）。
 
 照 spec/08 §8.2 的卷宗佈局寫檔——intent.md、diagrams/*.mmd、
 README.md 索引、.design/session.json（經 C-01 schema 驗證後才落盤）。
@@ -7,6 +7,11 @@ README.md 索引、.design/session.json（經 C-01 schema 驗證後才落盤）�
 C-11 擴充：DossierUpdate 新增選填 "cards"（Card 陣列）與 "contradictions"
 （矛盾點名陣列）；提供時在 intent.md 末尾附加三類卡片固定區塊與矛盾區塊。
 沒給 cards 時行為與 C-05 原版完全相同（回歸安全）。
+
+C-13 擴充：DossierUpdate 新增選填 "decisions"（決定與取捨陣列）與
+"openChallenges"（質詰陣列）；update 帶 architecture_md 時，
+architecture.md 自動附加「## 決定與取捨」與「## 未回應質詰」兩節
+（永遠誠實佔位）；有 answered=true 時另加「## 已回應質詰」節。
 
 CLI 用法：
     python src/jarvis/scripts/dossier.py write \\
@@ -207,6 +212,128 @@ def _validate_contradictions(contradictions: list) -> list:
     return result
 
 
+# 合法的 openChallenges severity 值
+_VALID_SEVERITY = frozenset({"low", "medium", "high"})
+
+
+def _validate_decisions(decisions: list) -> list:
+    """驗證 decisions 列表，每條需有非空 title 和 tradeoff（fail-closed）。
+
+    合法條目：{title: str(非空), tradeoff: str(非空)}
+    任何一條違規 → raise DossierWriteError，回傳 deep-copy 後的清單。
+    """
+    import copy
+
+    result: list[dict] = []
+    for i, d in enumerate(decisions):
+        if not isinstance(d, dict):
+            raise DossierWriteError(f"decisions[{i}] 必須是物件（dict）")
+
+        title = d.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise DossierWriteError(
+                f"decisions[{i}].title 必須是非空字串"
+            )
+
+        tradeoff = d.get("tradeoff")
+        if not isinstance(tradeoff, str) or not tradeoff.strip():
+            raise DossierWriteError(
+                f"decisions[{i}].tradeoff 必須是非空字串"
+            )
+
+        result.append(copy.deepcopy(d))
+    return result
+
+
+def _validate_open_challenges(challenges: list) -> list:
+    """驗證 openChallenges 列表（fail-closed）。
+
+    合法條目：{angle: str, severity: low|medium|high, answered: bool, userResponse?: str}
+    severity 非法值 → raise DossierWriteError（整筆拒絕）。
+    回傳 deep-copy 後的清單。
+    """
+    import copy
+
+    result: list[dict] = []
+    for i, c in enumerate(challenges):
+        if not isinstance(c, dict):
+            raise DossierWriteError(f"openChallenges[{i}] 必須是物件（dict）")
+
+        angle = c.get("angle")
+        if not isinstance(angle, str):
+            raise DossierWriteError(
+                f"openChallenges[{i}].angle 必須是字串"
+            )
+
+        severity = c.get("severity")
+        if severity not in _VALID_SEVERITY:
+            raise DossierWriteError(
+                f"openChallenges[{i}].severity 非法值：{severity!r}；"
+                f"可用：low, medium, high"
+            )
+
+        if "answered" not in c or not isinstance(c.get("answered"), bool):
+            raise DossierWriteError(
+                f"openChallenges[{i}].answered 必須是布林值（true/false）"
+            )
+
+        result.append(copy.deepcopy(c))
+    return result
+
+
+def _render_architecture_md(
+    arch_md_text: str | None,
+    decisions: list,
+    open_challenges: list,
+) -> str:
+    """渲染 architecture.md：自由文字 ＋ 決定與取捨 ＋ 未回應質詰 ＋ 已回應質詰（有時）。
+
+    設計原則（冪等、確定性）：
+    - 純函式：同樣輸入 → 同樣輸出，每次從頭生成，不累積。
+    - 「## 決定與取捨」與「## 未回應質詰」永遠存在（誠實佔位）。
+    - 「## 已回應質詰」只在有 answered=true 的質詰時出現。
+    - 語氣中性，不當徽章、不指責。
+    """
+    chunks: list[str] = []
+
+    # ① 自由文字（architecture_md 原文）
+    if arch_md_text:
+        chunks.append(arch_md_text.rstrip())
+
+    # ② ## 決定與取捨（永遠存在）
+    dec_lines: list[str] = ["## 決定與取捨"]
+    if decisions:
+        for d in decisions:
+            dec_lines.append(f"- **{d['title']}**：{d['tradeoff']}")
+    else:
+        dec_lines.append("（尚無）")
+    chunks.append("\n".join(dec_lines))
+
+    # ③ ## 未回應質詰（永遠存在）
+    unanswered = [c for c in open_challenges if not c.get("answered", False)]
+    unchall_lines: list[str] = ["## 未回應質詰"]
+    if unanswered:
+        for c in unanswered:
+            unchall_lines.append(f"- {c['angle']}（嚴重度：{c['severity']}）")
+    else:
+        unchall_lines.append("（目前沒有）")
+    chunks.append("\n".join(unchall_lines))
+
+    # ④ ## 已回應質詰（只在有 answered=true 時出現）
+    answered = [c for c in open_challenges if c.get("answered", False)]
+    if answered:
+        ans_lines: list[str] = ["## 已回應質詰"]
+        for c in answered:
+            user_response: str = c.get("userResponse", "")
+            if user_response:
+                ans_lines.append(f"- {c['angle']}：{user_response}")
+            else:
+                ans_lines.append(f"- {c['angle']}")
+        chunks.append("\n".join(ans_lines))
+
+    return "\n\n".join(chunks)
+
+
 # 卡片狀態的中文標籤對照
 _STATUS_LABELS: dict[str, str] = {"assumption": "假設", "validated": "已驗證"}
 
@@ -326,17 +453,22 @@ def write_dossier(
 
     update（DossierUpdate）鍵：
       intent_md?        → intent.md 自由文字（str）
-      architecture_md?  → architecture.md 內容（str）
+      architecture_md?  → architecture.md 自由文字（str）；提供時自動附加兩個固定節
       session?          → SessionState dict（先 validate("session") 再寫 .design/session.json）
       diagrams?         → [{catalogId, file, mermaid, approxNote?}]
       cards?            → [Card]；提供時在 intent.md 末尾附三類卡片固定區塊
       contradictions?   → [{description, resolved, axis?}]；提供時附矛盾點名區塊
+      decisions?        → [{title: str, tradeoff: str}]；渲染進 architecture.md
+      openChallenges?   → [{angle: str, severity: low|medium|high, answered: bool,
+                            userResponse?: str}]；渲染進 architecture.md
 
     行為（fail-closed）：
-      1. 全部驗證先行（cards、contradictions、路徑安全、catalogId、approxNote、session schema）
+      1. 全部驗證先行（cards、contradictions、decisions、openChallenges、
+         路徑安全、catalogId、approxNote、session schema）
       2. 所有驗證通過後才開始落盤——不落盤半套
       3. 維護 .design/diagrams.json 清單；README.md 每次整份重生（天然冪等）
       4. 沒給 cards 時 intent.md 行為與 C-05 原版完全相同（回歸安全）
+      5. architecture_md 提供時，architecture.md = 自由文字 ＋ 兩個固定節（誠實佔位）
 
     回傳 WriteReport = {"written": [相對路徑...], "readme_entries": int}。
     """
@@ -359,7 +491,15 @@ def write_dossier(
         raw_contras: list = update.get("contradictions") or []
         validated_contradictions = _validate_contradictions(raw_contras)
 
-    # 1c. 解析 catalog 路徑並載入（只在有圖的情況下需要）
+    # 1c. 驗證 decisions（C-13）：每條需有非空 title 和 tradeoff
+    raw_decisions: list = update.get("decisions") or []
+    validated_decisions: list[dict] = _validate_decisions(raw_decisions)
+
+    # 1d. 驗證 openChallenges（C-13）：severity 只允許 low|medium|high
+    raw_challenges: list = update.get("openChallenges") or []
+    validated_challenges: list[dict] = _validate_open_challenges(raw_challenges)
+
+    # 1e. 解析 catalog 路徑並載入（只在有圖的情況下需要）
     if diagrams:
         resolved_catalog = (
             _DEFAULT_CATALOG if catalog_path is None else Path(catalog_path).resolve()
@@ -372,7 +512,7 @@ def write_dossier(
     else:
         catalog_by_id = {}
 
-    # 1d. 驗證圖表路徑安全、catalogId 存在、approxNote、session schema
+    # 1f. 驗證圖表路徑安全、catalogId 存在、approxNote、session schema
     validated_diagrams = _validate_all(update, dossier_abs, catalog_by_id)
 
     # ── Phase 2：驗證全部通過，開始落盤 ──────────────────────────────────
@@ -395,10 +535,15 @@ def write_dossier(
         (dossier_abs / "intent.md").write_text(intent_md_text, encoding="utf-8")
         written.append("intent.md")
 
-    # architecture.md
-    arch_md: str | None = update.get("architecture_md")
-    if arch_md is not None:
-        (dossier_abs / "architecture.md").write_text(arch_md, encoding="utf-8")
+    # architecture.md（C-13）
+    # 自由文字 ＋「## 決定與取捨」＋「## 未回應質詰」（永遠誠實佔位）
+    # ＋「## 已回應質詰」（有 answered=true 時才出現）
+    arch_md_text: str | None = update.get("architecture_md")
+    if arch_md_text is not None:
+        rendered_arch = _render_architecture_md(
+            arch_md_text, validated_decisions, validated_challenges
+        )
+        (dossier_abs / "architecture.md").write_text(rendered_arch, encoding="utf-8")
         written.append("architecture.md")
 
     # 圖檔（diagrams/*.mmd 等）
