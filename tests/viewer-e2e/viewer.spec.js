@@ -17,6 +17,10 @@
 //   ⑧ 斷線 UX        → 伺服器行程不在（連線層失敗）→ 常駐橫幅浮出、含重啟指令；
 //                      連線恢復後橫幅自動收掉。
 //   ⑨ 未選圖護欄     → 沒選圖就動主題／方向／整理 → 白話 toast、且完全不打 API。
+//   ⑩ Ctrl+Z 復原    → 畫了連線就 Ctrl+Z 反悔 → 按整理被前端擋下（白話提示、
+//                      完全不打 API）；再畫一次 → 正常送出、重繪多一條邊。
+//   ⑪ 橡皮擦＋復原   → 畫兩條線、橡皮擦擦掉第一條 → payload 只含第二條；
+//                      Ctrl+Z 把被擦的找回 → payload 兩條齊，真的整理後兩條邊都上圖。
 //
 //   座標一律「當場量」：用前端自己的 Geometry.buildRegistry 讀出每個框／每條邊在
 //   畫面上的真實位置（client 座標），再據此送滑鼠事件，因此不寫死像素、不怕版面位移。
@@ -544,4 +548,116 @@ test("⑨ 未選圖就選主題 → toast「先從左邊選一張圖」且不發
   // 稍候片刻再驗證：真的一個 /api/format 請求都沒有發出去
   await page.waitForTimeout(500);
   expect(formatRequests).toEqual([]);
+});
+
+// ── ⑩ Ctrl+Z 復原：畫了就反悔 → 前端擋下、不發請求；再畫 → 正常送出 ─────────────
+test("⑩ 畫連線後 Ctrl+Z → 按整理被前端擋下（白話提示、不打 API）；再畫 → 正常送出", async ({
+  page,
+}) => {
+  const g = await readGeom(page);
+  const from = g.nodes["Notify"];
+  const to = g.nodes["Data"];
+
+  // 畫一條 Notify→Data 的連線，然後 Ctrl+Z 反悔（筆畫與衍生手勢一起退）
+  await strokeThrough(page, [
+    { x: from.cx, y: from.cy },
+    { x: to.cx, y: to.cy },
+  ]);
+  await page.keyboard.press("Control+z");
+
+  // 從這裡開始記錄所有 /api/format 請求——撤銷後按「整理」應該一個都不發
+  const formatRequests = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/format")) formatRequests.push(r.url());
+  });
+
+  // 按「整理」→ 前端擋下（撤銷後已無手勢）、白話 toast、完全不打 API
+  await clickFormat(page);
+  const toast = page.locator("#toast");
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveText("還沒有可整理的手勢——先在圖上畫點什麼");
+  await page.waitForTimeout(500);
+  expect(formatRequests).toEqual([]);
+
+  // 再畫一次同一條線 → 這次正常送出，重繪後多一條 Notify→Data 的邊
+  await strokeThrough(page, [
+    { x: from.cx, y: from.cy },
+    { x: to.cx, y: to.cy },
+  ]);
+  const payload = await captureFormatPayload(page, () => clickFormat(page));
+  const connect = payload.gestures.find((x) => x.kind === "connect");
+  expect(connect, "payload 應含一個 connect 手勢").toBeTruthy();
+  expect(connect.from).toBe("Notify");
+  expect(connect.to).toBe("Data");
+  await waitForEdge(page, "Notify", "Data", true);
+});
+
+// ── ⑪ 橡皮擦＋復原：擦掉第一條 → payload 只剩第二條；Ctrl+Z 找回 → 兩條齊且生效 ──
+test("⑪ 畫兩條線、橡皮擦擦第一條 → payload 只含第二條；Ctrl+Z 找回 → payload 兩條齊", async ({
+  page,
+}) => {
+  const g = await readGeom(page);
+  const notify = g.nodes["Notify"];
+  const data = g.nodes["Data"];
+  const app = g.nodes["App"];
+
+  // 第一條（待會要擦掉）：Notify→Data；第二條（要留下）：App→Data
+  await strokeThrough(page, [
+    { x: notify.cx, y: notify.cy },
+    { x: data.cx, y: data.cy },
+  ]);
+  await strokeThrough(page, [
+    { x: app.cx, y: app.cy },
+    { x: data.cx, y: data.cy },
+  ]);
+
+  // 切到橡皮擦：鈕要亮起（aria-pressed）、畫布游標樣式跟著換（.erasing）
+  const eraser = page.locator("#btn-eraser");
+  await eraser.click();
+  await expect(eraser).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#ink")).toHaveClass(/erasing/);
+
+  // 在第一條線靠 Notify 這端 35% 處，垂直劃一小筆穿過它（離第二條線遠遠的）
+  const ex = notify.cx + 0.35 * (data.cx - notify.cx);
+  const ey = notify.cy + 0.35 * (data.cy - notify.cy);
+  await strokeThrough(page, [
+    { x: ex, y: ey - 14 },
+    { x: ex, y: ey + 14 },
+  ]);
+
+  // 再按一次＝放下橡皮擦、退回畫筆
+  await eraser.click();
+  await expect(eraser).toHaveAttribute("aria-pressed", "false");
+
+  // 先讓 /api/format 回一個「不落盤」的假錯誤：這樣可以連按兩次「整理」檢查
+  // payload，而不會第一次就真的改圖、把墨水與復原堆疊清掉。
+  await page.route("**/api/format", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      body: JSON.stringify({ error: "測試用：先不套用" }),
+    })
+  );
+
+  // 按整理 → payload 只含第二條（App→Data）；被擦掉的第一條連手勢一起消失
+  const payload1 = await captureFormatPayload(page, () => clickFormat(page));
+  expect(payload1.gestures).toHaveLength(1);
+  const only = payload1.gestures[0];
+  expect(only.kind).toBe("connect");
+  expect(only.from).toBe("App");
+  expect(only.to).toBe("Data");
+
+  // Ctrl+Z → 被擦掉的第一條（筆畫＋手勢）回來了 → payload 兩條齊
+  await page.keyboard.press("Control+z");
+  const payload2 = await captureFormatPayload(page, () => clickFormat(page));
+  const connects = payload2.gestures.filter((x) => x.kind === "connect");
+  expect(connects).toHaveLength(2);
+  const pairs = connects.map((c) => c.from + "->" + c.to).sort();
+  expect(pairs).toEqual(["App->Data", "Notify->Data"]);
+
+  // 解除假錯誤，真的整理一次：找回來的手勢要「重新生效」——兩條邊都真的上圖
+  await page.unroute("**/api/format");
+  await captureFormatPayload(page, () => clickFormat(page));
+  await waitForEdge(page, "Notify", "Data", true);
+  await waitForEdge(page, "App", "Data", true);
 });

@@ -116,6 +116,13 @@ select:hover { background: #2b3340; }
 #diagram svg { max-width: none; height: auto; }
 #diagram .placeholder { color: var(--muted); }
 
+/* 橡皮擦切換鈕「啟用中」的樣子：一眼看得出現在拿的是橡皮擦、不是畫筆 */
+#btn-eraser.active {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: #33301a;
+}
+
 /* 上層畫布：透明、疊在 SVG 之上、收 pointer events */
 #ink {
   position: absolute;
@@ -125,6 +132,9 @@ select:hover { background: #2b3340; }
   cursor: crosshair;
   z-index: 5;
 }
+
+/* 橡皮擦模式下游標換樣式，跟畫筆的十字準星做出區隔 */
+#ink.erasing { cursor: cell; }
 
 .text-input {
   position: absolute;

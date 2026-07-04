@@ -25,7 +25,11 @@
         <option value="mono">灰階</option>
       </select>
       <button id="btn-direction" class="ghost" title="整張圖在「橫向」與「直向」之間切換">⇄ 換方向</button>
-      <button id="btn-clear" class="ghost" title="清掉這次的塗鴉">↺ 清塗鴉</button>
+      <!-- 橡皮擦：與畫筆互斥的切換鈕。點一下或劃過既有筆畫＝把那一筆（連同它的
+           手勢與附掛文字）擦掉；Esc 或再按一次退回畫筆；擦掉的可用 Ctrl+Z 找回。 -->
+      <button id="btn-eraser" class="ghost" aria-pressed="false"
+              title="橡皮擦：點一下或劃過筆畫把它擦掉（Esc 或再按一次退回畫筆；Ctrl+Z 可復原）">◫ 橡皮擦</button>
+      <button id="btn-clear" class="ghost" title="清掉這次畫的所有塗鴉（會先確認；清完可用 Ctrl+Z 復原）">↺ 清塗鴉</button>
       <button id="btn-format" class="primary" title="把塗鴉整理成乾淨圖">整理 / format</button>
     </div>
   </header>
