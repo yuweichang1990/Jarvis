@@ -1,0 +1,486 @@
+"""C-15 自製檢視器伺服器（Python 標準庫 http.server，只綁 127.0.0.1）。
+
+白話導讀
+--------
+這支程式在你自己的電腦上開一個小網站，把卷宗裡的 Mermaid 圖畫給你看，
+讓你可以在圖上「亂畫」（連線／寫字／圈選／劃掉），按「整理」後把塗鴉
+變回一張乾淨的圖。它只做「搬運與接力」這件事，不自己判斷你想改什麼：
+
+    前端把塗鴉變成「帶錨點手勢清單」（幾何算，不靠 AI）
+      → POST /api/format
+      → 這支伺服器把清單交給改寫器（rewrite，C-16，AI 判讀意圖）
+      → 改寫器回「新的圖」或「一句確認問句」
+      → 新的圖先過語法檢查（lint），過了才經卷宗寫入器落盤
+      → 回前端重畫、清空塗鴉
+
+安全與誠實（對應不變式 13/14/15、ADR-2）：
+  - 讀圖、寫圖的路徑一律鎖在卷宗目錄內；想讀卷宗外的檔一律 400（fail-closed）。
+  - 所有不可信文字（手寫／口述）先過清洗通道 sanitize 再交給改寫器。
+  - 語法檢查沒過就絕不落盤（不寫半套）。
+  - 手擺的位置不保存（整理的是意思不是位置，ADR-2）——這由前端重畫時清空墨水達成。
+
+CLI 用法：
+    python src/jarvis/scripts/viewer_server.py --dossier <dir> [--port 8765]
+    找不到卷宗或找不到 mermaid → 印錯誤、exit 2（訊息說明怎麼裝）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlparse
+
+# conftest.py（測試時）與「以檔案直接執行」（CLI 時）都會把 scripts/ 放進 sys.path，
+# 故以下同層匯入在兩種情境皆可解析。
+from mmdlint import lint_mmd
+from dossier import write_dossier
+from sanitize import sanitize
+
+# ── C-16 改寫器（平行開發中）：能匯入就用真的，否則放一個會清楚報錯的替身。──────
+#    以「模組層全域名稱」持有，測試可用 monkeypatch 注入固定值驗管線。
+try:  # pragma: no cover - 依 C-16 是否就緒而定
+    from rewrite import rewrite_mmd  # type: ignore
+except Exception:  # noqa: BLE001 - 任何匯入失敗都退回替身，保持本模組可載入
+
+    def rewrite_mmd(  # type: ignore[misc]
+        current_mmd: str, gestures: list, clean_text: str | None = None
+    ) -> dict:
+        """C-16 尚未就緒時的替身：被呼叫即清楚報錯（不假裝正常，fail-closed）。"""
+        raise RuntimeError(
+            "改寫器 rewrite.rewrite_mmd（C-16）尚未就緒；"
+            "請先完成 C-16，或在測試中以 monkeypatch 注入。"
+        )
+
+
+# repo 根目錄（src/jarvis/scripts/viewer_server.py → 3 層上去），與 mmdlint 一致
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+# 前端靜態檔目錄：src/jarvis/viewer/
+_VIEWER_DIR = Path(__file__).resolve().parent.parent / "viewer"
+
+# 允許直接供應的前端靜態檔（白名單；副檔名 → content-type）
+_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+class PathEscapeError(Exception):
+    """要求的檔案路徑逃逸出卷宗目錄（違反 O-1 卷宗邊界）。"""
+
+
+# ---------------------------------------------------------------------------
+# 純函式輔助（可單元測試、不碰 HTTP）
+# ---------------------------------------------------------------------------
+
+
+def find_mermaid_js() -> Path:
+    """在 repo 的 node_modules 找瀏覽器版 mermaid（mermaid.min.js）。
+
+    先找標準位置 node_modules/mermaid/dist/mermaid.min.js，
+    再退回遞迴搜尋 node_modules/**/mermaid*/dist/mermaid.min.js。
+    都找不到 → raise RuntimeError（訊息講怎麼裝）。
+    """
+    canonical = _REPO_ROOT / "node_modules" / "mermaid" / "dist" / "mermaid.min.js"
+    if canonical.is_file():
+        return canonical
+
+    matches = sorted(
+        _REPO_ROOT.glob("node_modules/**/mermaid*/dist/mermaid.min.js")
+    )
+    if matches:
+        return matches[0]
+
+    raise RuntimeError(
+        "找不到瀏覽器版 mermaid（node_modules/mermaid/dist/mermaid.min.js）。\n"
+        "請在 repo 根目錄執行：npm install\n"
+        "（package.json 的相依樹已含 mermaid）"
+    )
+
+
+def safe_relpath(dossier_abs: Path, file_str: str) -> str:
+    """把使用者給的 file 參數鎖進卷宗目錄，回傳正規化的 POSIX 相對路徑。
+
+    拒絕絕對路徑與 ../ 逃逸；違規 → raise PathEscapeError（呼叫端轉 400）。
+    回傳值用正斜線（與 .design/diagrams.json 的鍵一致）。
+    """
+    if not file_str:
+        raise PathEscapeError("file 不得為空")
+    p = Path(file_str)
+    if p.is_absolute():
+        raise PathEscapeError(f"file 不得為絕對路徑：{file_str!r}")
+    resolved = (dossier_abs / p).resolve()
+    try:
+        rel = resolved.relative_to(dossier_abs)
+    except ValueError:
+        raise PathEscapeError(f"file 逃逸出卷宗目錄：{file_str!r}") from None
+    return rel.as_posix()
+
+
+def read_manifest(dossier_abs: Path) -> dict[str, dict]:
+    """讀 .design/diagrams.json（圖目錄清單）；不存在或壞掉 → 回空字典。"""
+    p = dossier_abs / ".design" / "diagrams.json"
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def list_diagrams(dossier_abs: Path) -> list[dict]:
+    """圖清單＝.design/diagrams.json 的鍵 ∪ diagrams/*.mmd 檔案（聯集、去重、排序）。
+
+    每筆：{"file": str, "name": str|None, "approxNote": str|None}。
+    只在 manifest 登記的圖才有 name／approxNote，孤兒圖兩者為 None。
+    """
+    manifest = read_manifest(dossier_abs)
+    files: set[str] = set(manifest.keys())
+
+    diagrams_dir = dossier_abs / "diagrams"
+    if diagrams_dir.is_dir():
+        for p in diagrams_dir.glob("*.mmd"):
+            files.add(f"diagrams/{p.name}")
+
+    entries: list[dict] = []
+    for f in sorted(files):
+        info = manifest.get(f, {})
+        entries.append(
+            {
+                "file": f,
+                "name": info.get("name"),
+                "approxNote": info.get("approxNote"),
+            }
+        )
+    return entries
+
+
+def catalog_id_for(dossier_abs: Path, file_rel: str) -> str | None:
+    """從 manifest 查某張圖的 catalogId；查無 → None（呼叫端 fail-closed）。"""
+    manifest = read_manifest(dossier_abs)
+    info = manifest.get(file_rel)
+    if not isinstance(info, dict):
+        return None
+    cid = info.get("catalogId")
+    return cid if isinstance(cid, str) and cid else None
+
+
+def _sanitize_gesture(gesture: Any) -> Any:
+    """把手勢裡的不可信文字欄位（text／name）過清洗通道（不變式 15）。
+
+    不可變：回傳新的 dict，不改原件。非 dict 原樣回傳（交給改寫器判斷）。
+    """
+    if not isinstance(gesture, dict):
+        return gesture
+    out = dict(gesture)
+    for field in ("text", "name"):
+        val = out.get(field)
+        if isinstance(val, str):
+            out[field] = sanitize(val)["text"]
+    return out
+
+
+def lint_text(mermaid_text: str) -> dict:
+    """把候選 mermaid 文字寫到暫存檔後過語法檢查（lint_mmd 吃路徑）。
+
+    回傳 {"ok": bool, "error": str|None}。以模組層 lint_mmd 呼叫，測試可 monkeypatch。
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "candidate.mmd"
+        p.write_text(mermaid_text, encoding="utf-8")
+        return lint_mmd(str(p))
+
+
+# ---------------------------------------------------------------------------
+# HTTP 伺服器與處理器
+# ---------------------------------------------------------------------------
+
+
+class _ViewerServer(ThreadingHTTPServer):
+    """帶設定的執行緒 HTTP 伺服器（只綁 127.0.0.1）。"""
+
+    daemon_threads = True
+    allow_reuse_address = True
+    # build_server 會填入：{"dossier_abs": Path, "viewer_dir": Path, "mermaid_path": Path}
+    viewer_config: dict
+
+
+class _ViewerHandler(BaseHTTPRequestHandler):
+    """路由：GET / 靜態檔、/api/diagrams、/api/diagram；POST /api/format。"""
+
+    server_version = "JarvisViewer/1.0"
+
+    # 靜音預設日誌，保持測試輸出乾淨（需要除錯時可改成寫檔）。
+    def log_message(self, *args: Any) -> None:  # noqa: D401
+        return
+
+    # ── 共用回應工具 ────────────────────────────────────────────────────────
+
+    @property
+    def _config(self) -> dict:
+        return self.server.viewer_config  # type: ignore[attr-defined]
+
+    def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, status: int, obj: Any) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(status, body, "application/json; charset=utf-8")
+
+    def _send_text(self, status: int, text: str) -> None:
+        self._send_bytes(status, text.encode("utf-8"), "text/plain; charset=utf-8")
+
+    # ── GET ─────────────────────────────────────────────────────────────────
+
+    def do_GET(self) -> None:  # noqa: N802 - http.server 介面命名
+        parsed = urlparse(self.path)
+        route = parsed.path
+
+        try:
+            if route == "/" or route == "/index.html":
+                self._serve_static("index.html")
+            elif route == "/vendor/mermaid.js":
+                self._serve_mermaid()
+            elif route == "/api/diagrams":
+                self._send_json(200, list_diagrams(self._config["dossier_abs"]))
+            elif route == "/api/diagram":
+                self._get_diagram(parse_qs(parsed.query))
+            elif route.lstrip("/") in {"app.js", "geometry.js", "gestures.js", "style.css"}:
+                self._serve_static(route.lstrip("/"))
+            else:
+                self._send_json(404, {"error": f"未知路徑：{route}"})
+        except BrokenPipeError:  # 客戶端提早關閉連線，不算錯
+            pass
+
+    def _serve_static(self, name: str) -> None:
+        viewer_dir: Path = self._config["viewer_dir"]
+        target = (viewer_dir / name).resolve()
+        # 靜態檔也鎖在 viewer 目錄內（白名單已限制 name，這裡雙保險）
+        try:
+            target.relative_to(viewer_dir.resolve())
+        except ValueError:
+            self._send_json(400, {"error": "非法靜態路徑"})
+            return
+        if not target.is_file():
+            self._send_json(404, {"error": f"找不到 {name}"})
+            return
+        ctype = _CONTENT_TYPES.get(target.suffix, "application/octet-stream")
+        self._send_bytes(200, target.read_bytes(), ctype)
+
+    def _serve_mermaid(self) -> None:
+        mermaid_path: Path = self._config["mermaid_path"]
+        if not mermaid_path.is_file():
+            self._send_json(404, {"error": "mermaid 檔遺失"})
+            return
+        self._send_bytes(
+            200, mermaid_path.read_bytes(), "text/javascript; charset=utf-8"
+        )
+
+    def _get_diagram(self, query: dict[str, list[str]]) -> None:
+        files = query.get("file") or []
+        if not files:
+            self._send_json(400, {"error": "缺少 file 參數"})
+            return
+        dossier_abs: Path = self._config["dossier_abs"]
+        try:
+            rel = safe_relpath(dossier_abs, files[0])
+        except PathEscapeError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        target = dossier_abs / rel
+        if not target.is_file():
+            self._send_json(404, {"error": f"找不到圖：{rel}"})
+            return
+        # 回傳原始 mmd 文字（前端 fetch().text() 直接餵給 mermaid）
+        self._send_text(200, target.read_text(encoding="utf-8"))
+
+    # ── POST ────────────────────────────────────────────────────────────────
+
+    def do_POST(self) -> None:  # noqa: N802 - http.server 介面命名
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/format":
+            self._send_json(404, {"error": f"未知路徑：{parsed.path}"})
+            return
+
+        payload = self._read_json_body()
+        if payload is None:
+            self._send_json(400, {"error": "請求主體不是合法 JSON"})
+            return
+        try:
+            self._handle_format(payload)
+        except BrokenPipeError:
+            pass
+
+    def _read_json_body(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        raw = self.rfile.read(length) if length > 0 else b""
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def _handle_format(self, payload: dict) -> None:
+        dossier_abs: Path = self._config["dossier_abs"]
+
+        # ① 檔案路徑：必填、鎖在卷宗內（逃逸 → 400，fail-closed）
+        file_str = payload.get("file")
+        if not isinstance(file_str, str) or not file_str:
+            self._send_json(400, {"error": "缺少 file"})
+            return
+        try:
+            rel = safe_relpath(dossier_abs, file_str)
+        except PathEscapeError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+
+        target = dossier_abs / rel
+        if not target.is_file():
+            self._send_json(404, {"error": f"找不到圖：{rel}"})
+            return
+
+        gestures = payload.get("gestures")
+        if not isinstance(gestures, list):
+            self._send_json(400, {"error": "gestures 必須是陣列"})
+            return
+
+        current_mmd = target.read_text(encoding="utf-8")
+
+        # ② 不可信文字先過清洗通道（不變式 15）：頂層 text ＋ 每個手勢的 text/name
+        raw_text = payload.get("text")
+        clean_text = (
+            sanitize(raw_text)["text"] if isinstance(raw_text, str) else None
+        )
+        clean_gestures = [_sanitize_gesture(g) for g in gestures]
+
+        # ③ 交給改寫器（C-16，AI 判讀）——以模組層 rewrite_mmd 呼叫（可 monkeypatch）
+        try:
+            result = rewrite_mmd(current_mmd, clean_gestures, clean_text)
+        except Exception as exc:  # noqa: BLE001 - 改寫器任何失敗都轉成 error，不落盤
+            self._send_json(200, {"error": f"改寫失敗：{exc}"})
+            return
+
+        if not isinstance(result, dict):
+            self._send_json(200, {"error": "改寫器回傳格式不正確"})
+            return
+
+        # ④ 歧義先問：改寫器回 question → 原封轉回前端（passthrough，不落盤）
+        if "question" in result:
+            self._send_json(200, {"question": result["question"]})
+            return
+
+        new_mmd = result.get("new_mmd")
+        if not isinstance(new_mmd, str) or not new_mmd:
+            self._send_json(200, {"error": "改寫器未提供有效的 new_mmd"})
+            return
+
+        # ⑤ 語法檢查：沒過就不落盤（fail-closed）
+        lint = lint_text(new_mmd)
+        if not lint.get("ok"):
+            self._send_json(200, {"error": f"語法檢查未過：{lint.get('error')}"})
+            return
+
+        # ⑥ 落盤：catalogId 從 manifest 查，經卷宗寫入器更新該圖
+        catalog_id = catalog_id_for(dossier_abs, rel)
+        if catalog_id is None:
+            self._send_json(
+                200,
+                {"error": f"無法判定 {rel} 的 catalogId（.design/diagrams.json 未登記）"},
+            )
+            return
+        try:
+            write_dossier(
+                str(dossier_abs),
+                {"diagrams": [{"catalogId": catalog_id, "file": rel, "mermaid": new_mmd}]},
+            )
+        except Exception as exc:  # noqa: BLE001 - 落盤失敗如實回報，不假裝成功
+            self._send_json(200, {"error": f"卷宗寫入失敗：{exc}"})
+            return
+
+        self._send_json(200, {"ok": True, "new_mmd": new_mmd})
+
+
+# ---------------------------------------------------------------------------
+# 建構與啟動
+# ---------------------------------------------------------------------------
+
+
+def build_server(
+    dossier_path: str | Path,
+    port: int = 0,
+    mermaid_path: str | Path | None = None,
+) -> _ViewerServer:
+    """建立（但不啟動）檢視器伺服器。
+
+    port=0 → 由作業系統指派臨時埠（測試用）。
+    mermaid_path=None → 啟動時以 find_mermaid_js() 探索；找不到 → raise RuntimeError。
+    卷宗目錄不存在 → raise RuntimeError（fail-closed）。
+    """
+    dossier_abs = Path(dossier_path).resolve()
+    if not dossier_abs.is_dir():
+        raise RuntimeError(f"卷宗目錄不存在或不是資料夾：{dossier_abs}")
+
+    mp = Path(mermaid_path).resolve() if mermaid_path is not None else find_mermaid_js()
+
+    server = _ViewerServer(("127.0.0.1", port), _ViewerHandler)
+    server.viewer_config = {
+        "dossier_abs": dossier_abs,
+        "viewer_dir": _VIEWER_DIR,
+        "mermaid_path": mp,
+    }
+    return server
+
+
+def _main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # Windows 主控台 cp950 → 強制 UTF-8
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+    parser = argparse.ArgumentParser(description="C-15 自製檢視器伺服器（本機）")
+    parser.add_argument("--dossier", required=True, help="卷宗根目錄路徑")
+    parser.add_argument("--port", type=int, default=8765, help="連接埠（預設 8765）")
+    parser.add_argument("--no-open", action="store_true", help="不要自動開瀏覽器")
+    args = parser.parse_args(argv)
+
+    try:
+        server = build_server(args.dossier, port=args.port)
+    except RuntimeError as exc:
+        print(f"啟動失敗：{exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:  # 連接埠被占用等
+        print(f"啟動失敗（連接埠 {args.port} 不可用？）：{exc}", file=sys.stderr)
+        return 2
+
+    port = server.server_address[1]
+    url = f"http://127.0.0.1:{port}/"
+    print(f"檢視器已上線：{url}")
+    print("在此視窗按 Ctrl+C 關閉伺服器。")
+    if not args.no_open:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已關閉。")
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

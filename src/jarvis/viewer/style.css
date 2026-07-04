@@ -1,0 +1,163 @@
+/* 檢視器樣式（無框架，純 CSS）。
+   兩層結構：#diagram（底層 SVG）與 #ink（上層透明畫布）疊在同一個 #canvas-wrap。 */
+
+:root {
+  --bg: #0f1216;
+  --panel: #171b22;
+  --line: #262c36;
+  --fg: #e6e9ef;
+  --muted: #8b95a5;
+  --accent: #4aa3ff;
+  --accent-2: #34c759;
+  --danger: #ff6b6b;
+  --ink: #ffd34a;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+}
+
+#topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.logo { font-size: 22px; }
+.titles { min-width: 0; }
+.title { font-weight: 650; font-size: 15px; }
+.title .sub { color: var(--muted); font-weight: 400; font-size: 12px; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+.controls { display: flex; gap: 8px; flex: none; }
+
+button {
+  font: inherit;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: #222834;
+  color: var(--fg);
+  transition: background .12s ease, border-color .12s ease;
+}
+button:hover { background: #2b3340; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
+button.primary:hover { background: #63b0ff; }
+button.ghost { background: transparent; }
+
+#stage { display: flex; height: calc(100% - 57px); }
+
+#gallery {
+  width: 240px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  overflow-y: auto;
+  padding: 8px;
+}
+.gallery-head { color: var(--muted); font-size: 12px; padding: 6px 8px; }
+#gallery-list .empty { color: var(--muted); font-size: 13px; padding: 8px; }
+
+.gallery-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.gallery-item:hover { background: #222834; }
+.gallery-item.active { border-color: var(--accent); background: #1d2634; }
+.gallery-item .name { font-size: 13px; }
+.gallery-item .note { color: var(--muted); font-size: 11px; margin-top: 3px; }
+
+#canvas-wrap {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+}
+
+#diagram {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+#diagram svg { max-width: none; height: auto; }
+#diagram .placeholder { color: var(--muted); }
+
+/* 上層畫布：透明、疊在 SVG 之上、收 pointer events */
+#ink {
+  position: absolute;
+  top: 0;
+  left: 0;
+  touch-action: none;
+  cursor: crosshair;
+  z-index: 5;
+}
+
+.text-input {
+  position: absolute;
+  z-index: 20;
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: #0c0f13;
+  color: var(--fg);
+  min-width: 140px;
+}
+
+.confirm-bar {
+  position: absolute;
+  z-index: 30;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: #10203a;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  max-width: 90%;
+}
+.confirm-text { font-size: 14px; }
+.confirm-actions { display: flex; gap: 8px; flex: none; }
+
+.toast {
+  position: absolute;
+  z-index: 30;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #2a1414;
+  border: 1px solid var(--danger);
+  color: #ffd7d7;
+  font-size: 13px;
+  max-width: 90%;
+}
+.toast.ok { background: #10261a; border-color: var(--accent-2); color: #d7ffe4; }
+
+.hidden { display: none !important; }

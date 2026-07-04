@@ -1,0 +1,14 @@
+{
+  "diagrams": [
+    {
+      "catalogId": "high-level-arch",
+      "file": "diagrams/00-arch.mmd",
+      "mermaid": "flowchart TD\n    App[\"使用者 App\"]\n    Match[\"媒合服務\"]\n    Notify[\"通知服務\"]\n    Data[\"資料庫\"]\n    App --> Match\n    Match --> Data\n    Match --> Notify\n"
+    },
+    {
+      "catalogId": "high-level-arch",
+      "file": "diagrams/01-pair.mmd",
+      "mermaid": "%%{init: {\"flowchart\": {\"nodeSpacing\": 14, \"rankSpacing\": 14}}}%%\nflowchart LR\n    Alpha[\"甲模組\"]\n    Beta[\"乙模組\"]\n"
+    }
+  ]
+}

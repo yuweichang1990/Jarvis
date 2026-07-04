@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>檢視器 · jarvis</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">
+      <span class="logo">✒️</span>
+      <div class="titles">
+        <div class="title">設計圖檢視器 <span class="sub">jarvis</span></div>
+        <div id="hint" class="hint">在圖上畫線／寫字／圈選／劃掉，再按「整理」把塗鴉變回乾淨圖</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="btn-clear" class="ghost" title="清掉這次的塗鴉">↺ 清塗鴉</button>
+      <button id="btn-format" class="primary" title="把塗鴉整理成乾淨圖">整理 / format</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <aside id="gallery">
+      <div class="gallery-head">圖清單</div>
+      <div id="gallery-list"><div class="empty">載入中…</div></div>
+    </aside>
+
+    <section id="canvas-wrap">
+      <!-- confirm bar：改寫器回問句時浮現 -->
+      <div id="confirm-bar" class="confirm-bar hidden">
+        <span id="confirm-text" class="confirm-text"></span>
+        <div class="confirm-actions">
+          <button id="confirm-yes" class="primary">對，就這樣</button>
+          <button id="confirm-no" class="ghost">取消</button>
+        </div>
+      </div>
+
+      <!-- toast：錯誤或狀態訊息 -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- 底層：mermaid 渲染出的 SVG（唯讀真相源） -->
+      <div id="diagram"><div class="placeholder">挑左邊一張圖開始…</div></div>
+      <!-- 上層：透明手繪覆蓋層，收筆畫 -->
+      <canvas id="ink"></canvas>
+      <!-- 打字輸入框（點一下出現） -->
+      <input id="text-input" class="text-input hidden" type="text"
+             placeholder="打字，Enter 送出" />
+    </section>
+  </main>
+
+  <script src="/vendor/mermaid.js"></script>
+  <script src="/geometry.js"></script>
+  <script src="/gestures.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

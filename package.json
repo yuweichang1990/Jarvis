@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "開發工具套件（mermaid-cli 用於 C-06 mmdlint）",
+  "scripts": {
+    "test:e2e": "playwright test --config tests/viewer-e2e/playwright.config.js"
+  },
   "devDependencies": {
-    "@mermaid-js/mermaid-cli": "^11"
+    "@mermaid-js/mermaid-cli": "^11",
+    "playwright": "^1.61.1"
   }
 }
