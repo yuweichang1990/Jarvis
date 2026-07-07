@@ -104,7 +104,9 @@ def fake_mermaid(tmp_path: Path) -> Path:
 
 @contextmanager
 def running_server(
-    dossier_path: Path, mermaid_path: Path | None = None
+    dossier_path: Path,
+    mermaid_path: Path | None = None,
+    viewer_dir: Path | None = None,
 ) -> Iterator[str]:
     """把伺服器起在隨機 port 的背景執行緒，yield base_url，結束時關閉。
 
@@ -112,6 +114,10 @@ def running_server(
     HTTP 端點行為，不需要真的 mermaid，這樣「沒跑過 npm install 的乾淨環境」
     （例如 CI）也能跑。真檔的探索邏輯由 TestFindMermaidJs（tmp 佈景）與
     test_find_mermaid_js_discovers_real_file（真 node_modules）專門驗。
+
+    viewer_dir 不為 None 時覆寫伺服器的前端靜態檔目錄（build_server 預設
+    寫死成 repo 的 src/jarvis/viewer/）——讓 index.html 注入測試能指向一份
+    自備的最小 HTML，不依賴 repo 實際的 index.html。
     """
     with tempfile.TemporaryDirectory() as td:
         if mermaid_path is None:
@@ -123,6 +129,8 @@ def running_server(
         srv: ThreadingHTTPServer = viewer_server.build_server(
             str(dossier_path), port=0, mermaid_path=mermaid_path
         )
+        if viewer_dir is not None:
+            srv.viewer_config["viewer_dir"] = viewer_dir  # type: ignore[attr-defined]
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         try:
@@ -223,6 +231,16 @@ class TestDiagramListing:
         assert bridge.get("name") == "開場橋接圖"
         assert "近似" in (bridge.get("approxNote") or "")
 
+    def test_registered_flag_distinguishes_orphan(self, dossier: Path) -> None:
+        """registered 欄位：manifest 登記的圖為 True，只在檔案系統的孤兒圖為 False，
+        讓前端能把孤兒圖標成「只能看、不能改」。"""
+        with running_server(dossier) as base:
+            status, body, _ct = _get(base + "/api/diagrams")
+        assert status == 200
+        entries = {e["file"]: e for e in json.loads(body.decode("utf-8"))}
+        assert entries["diagrams/00-bridge.mmd"]["registered"] is True
+        assert entries["diagrams/extra.mmd"]["registered"] is False
+
     def test_get_diagram_returns_mmd_content(self, dossier: Path) -> None:
         """回 JSON 信封：content 是 .mmd 原文，供前端餵給 mermaid。"""
         with running_server(dossier) as base:
@@ -242,6 +260,31 @@ class TestDiagramListing:
 
 
 class TestFormatPipeline:
+    def test_orphan_format_rejected_before_rewrite(
+        self, dossier: Path, monkeypatch
+    ) -> None:
+        """孤兒圖（在 diagrams/ 但沒登記進 manifest）POST /api/format：
+        在跑改寫器這條昂貴管線「之前」就以白話 error 擋下，改寫器完全不被呼叫。"""
+        def boom_rewrite(current_mmd, gestures, clean_text=None):
+            raise AssertionError("孤兒圖不該進到改寫器（應在管線前就被擋下）")
+
+        monkeypatch.setattr(viewer_server, "rewrite_mmd", boom_rewrite)
+
+        target = dossier / "diagrams" / "extra.mmd"
+        before = target.read_text(encoding="utf-8")
+        with running_server(dossier) as base:
+            status, body = _post_json(
+                base + "/api/format",
+                {"file": "diagrams/extra.mmd", "gestures": [
+                    {"kind": "connect", "from": "a", "to": "b", "confidence": 0.9}
+                ]},
+            )
+        assert status == 200
+        assert "error" in body and "ok" not in body
+        assert "只能看" in body["error"], "要用白話講清楚「只能看不能改」"
+        assert "catalogId" not in body["error"], "錯誤訊息不露術語"
+        assert target.read_text(encoding="utf-8") == before, "孤兒圖一字不得動"
+
     def test_question_passthrough(self, dossier: Path, monkeypatch) -> None:
         """改寫器回 question（歧義先問）→ 伺服器原封轉回、且不落盤。"""
         target = dossier / "diagrams" / "00-bridge.mmd"
@@ -557,3 +600,81 @@ class TestIndexPage:
         assert status == 200
         assert "text/html" in ct
         assert b"<canvas" in body or b"canvas" in body.lower()
+
+
+# ---------------------------------------------------------------------------
+# 6. GET / 注入真實重啟指令（前端連線中斷橫幅寫死路徑會誤導人）
+# ---------------------------------------------------------------------------
+
+
+class TestRestartCommandInjection:
+    """伺服器供應 index.html 時，把 __RESTART_CMD__ 占位符換成真實重啟指令。
+
+    這些測試自備一份最小 index.html（含占位符），不依賴 repo 實際的 index.html——
+    真檔由另一位工程師維護，且此契約要與它解耦。
+    """
+
+    @staticmethod
+    def _make_viewer_dir(tmp_path: Path, body: str) -> Path:
+        viewer_dir = tmp_path / "viewer"
+        viewer_dir.mkdir()
+        (viewer_dir / "index.html").write_text(body, encoding="utf-8")
+        return viewer_dir
+
+    def test_token_replaced_with_real_restart_command(
+        self, dossier: Path, tmp_path: Path
+    ) -> None:
+        """GET / 回 200 text/html，body 含真實卷宗路徑與 --port／--dossier，
+        且占位符 __RESTART_CMD__ 已消失。"""
+        viewer_dir = self._make_viewer_dir(
+            tmp_path,
+            '<!doctype html><canvas></canvas>\n'
+            '<code id="restart-cmd">__RESTART_CMD__</code>\n',
+        )
+        with running_server(dossier, viewer_dir=viewer_dir) as base:
+            status, body, ct = _get(base + "/")
+        assert status == 200
+        assert "text/html" in ct
+        text = body.decode("utf-8")
+        assert "__RESTART_CMD__" not in text, "占位符應已被換掉"
+        assert str(dossier.resolve()) in text, "應填入真實卷宗絕對路徑"
+        assert "--dossier" in text and "--port" in text
+        assert "python " in text
+
+    def test_html_escaped_and_paths_quoted_with_special_chars(
+        self, tmp_path: Path
+    ) -> None:
+        """卷宗路徑含 & 與空白（Windows 上都合法）→ 指令要跳脫、路徑要加引號。
+
+        判準要真的咬得住：卷宗資料夾故意取名「a&b 卷宗」——
+          ① html.escape 有做：頁面出現 a&amp;b（拿掉跳脫這條就會亮紅燈）；
+          ② 注入區塊不得有生的 & 或 <（防 XSS 的安全網真的在）；
+          ③ 路徑加了雙引號（跳脫成 &quot;）：含空白的路徑貼進終端機才不會斷掉。"""
+        spiky = tmp_path / "a&b 卷宗"
+        spiky.mkdir()
+        viewer_dir = self._make_viewer_dir(
+            tmp_path,
+            '<code id="restart-cmd">__RESTART_CMD__</code>',
+        )
+        with running_server(spiky, viewer_dir=viewer_dir) as base:
+            status, body, _ct = _get(base + "/")
+        assert status == 200
+        text = body.decode("utf-8")
+        injected = text.split('id="restart-cmd">', 1)[1].split("</code>", 1)[0]
+        assert "a&amp;b 卷宗" in injected, "特殊字元應經 html.escape 跳脫"
+        assert "a&b" not in injected, "不得殘留未跳脫的 &"
+        assert "<" not in injected, "不得帶入生的角括號"
+        # 路徑加雙引號（在 HTML 裡呈現為 &quot;）：含空白的路徑才能整段複製執行
+        assert injected.count("&quot;") >= 4, "腳本與卷宗路徑都應以雙引號包住"
+
+    def test_missing_token_serves_unchanged(
+        self, dossier: Path, tmp_path: Path
+    ) -> None:
+        """舊版 HTML 沒有占位符 → 原樣送出（fail-open，不擋既有頁面）。"""
+        original = "<!doctype html><canvas></canvas><p>no token here</p>"
+        viewer_dir = self._make_viewer_dir(tmp_path, original)
+        with running_server(dossier, viewer_dir=viewer_dir) as base:
+            status, body, ct = _get(base + "/")
+        assert status == 200
+        assert "text/html" in ct
+        assert body.decode("utf-8") == original

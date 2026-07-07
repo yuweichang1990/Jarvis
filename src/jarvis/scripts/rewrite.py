@@ -7,7 +7,8 @@
 這支模組把手勢**確定性地**翻成 Mermaid 圖的編輯——不靠 LLM，同一份手勢
 每次都改出同一張圖：
 
-  - 連線（connect）→ 加一條邊；手勢帶文字就加 |標籤|。
+  - 連線（connect）→ 加一條邊；手勢帶文字就加 |標籤|。若這個方向早就有邊，
+    就不重複畫：帶文字時只把標籤補到那條既有邊上，沒帶文字則原圖完全不動。
   - 寫字（label）  → 改節點顯示文字（id 不變），或設某條邊的標籤。
   - 圈選（group）  → 建一個 subgraph（名稱可選），把成員的定義歸進去。
   - 劃掉（delete） → 刪節點（連同相連的邊），或只刪某一條邊。
@@ -138,13 +139,28 @@ def _apply_connect(diagram: Diagram, g: dict, clean_text: str | None) -> Diagram
     raw = g.get("text")
     if raw is None:
         raw = clean_text
+    cleaned = _clean(raw)
+    from_id, to_id = g["from"], g["to"]
+
+    # 這個方向（from→to）是不是早就有邊了？（不管線的樣式，只看方向）
+    has_existing = any(
+        e.left_id == from_id and e.right_id == to_id for e in all_edges(diagram.body)
+    )
+    if has_existing:
+        if cleaned:
+            # 帶文字：不重畫，只把標籤補到那條既有邊上
+            new_body, _ = _label_edge(diagram.body, from_id, to_id, cleaned)
+            return dataclasses.replace(diagram, body=tuple(new_body))
+        # 沒帶文字：重畫一條已存在的邊等於什麼都沒做，原圖不動（冪等）
+        return diagram
+
     edge = EdgeStmt(
         indent=diagram.base_indent,
-        left_id=g["from"],
+        left_id=from_id,
         left_def=None,
         conn="-->",
-        label=_clean(raw),
-        right_id=g["to"],
+        label=cleaned,
+        right_id=to_id,
         right_def=None,
     )
     return dataclasses.replace(diagram, body=diagram.body + (edge,))

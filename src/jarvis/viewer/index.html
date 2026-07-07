@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>檢視器 · jarvis</title>
+  <!-- data: 空 favicon：讓瀏覽器不要每次載頁都去要 /favicon.ico（404 噪音） -->
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -11,11 +13,13 @@
     <div class="brand">
       <span class="logo">✒️</span>
       <div class="titles">
-        <div class="title">設計圖檢視器 <span class="sub">jarvis</span></div>
-        <div id="hint" class="hint">在圖上畫線／寫字／圈選／劃掉，再按「整理」把塗鴉變回乾淨圖</div>
+        <div class="title">設計圖檢視器 <span class="sub">jarvis</span><span id="current-diagram" class="current-diagram"></span></div>
+        <!-- aria-live：狀態提示也要讓螢幕閱讀器聽得到 -->
+        <div id="hint" class="hint" aria-live="polite">在圖上畫線／寫字／圈選／劃掉，再按「整理」把塗鴉變回乾淨圖</div>
       </div>
     </div>
     <div class="controls">
+      <button id="btn-help" class="ghost" title="看一眼有哪些手勢可以用（Esc 收起）">？ 手勢說明</button>
       <!-- 語意級版面指令（裁決 C）：改的是整張圖的配色與方向，值寫進圖的文字源 -->
       <select id="sel-theme" title="換一組主題配色（會寫進圖的文字檔，重畫不丟）">
         <option value="" selected>主題色…</option>
@@ -30,16 +34,19 @@
       <button id="btn-eraser" class="ghost" aria-pressed="false"
               title="橡皮擦：點一下或劃過筆畫把它擦掉（Esc 或再按一次退回畫筆；Ctrl+Z 可復原）">◫ 橡皮擦</button>
       <button id="btn-clear" class="ghost" title="清掉這次畫的所有塗鴉（會先確認；清完可用 Ctrl+Z 復原）">↺ 清塗鴉</button>
-      <button id="btn-format" class="primary" title="把塗鴉整理成乾淨圖">整理 / format</button>
+      <!-- 鈕面由 app.js 代管：有待送手勢時顯示「整理（N）」、送出中顯示「整理中…」 -->
+      <button id="btn-format" class="primary" title="把塗鴉整理成乾淨圖">整理</button>
     </div>
   </header>
 
   <!-- 斷線常駐橫幅：本機伺服器行程不在（fetch 連線層失敗）時掛出來，
        連線恢復自動收掉。用常駐橫幅而不用 toast，因為 toast 3 秒就消失，
-       使用者看不到「該回終端機重啟伺服器」這個關鍵動作。 -->
+       使用者看不到「該回終端機重啟伺服器」這個關鍵動作。
+       重啟指令由伺服器在供應本頁時把 __RESTART_CMD__ 換成真實指令
+       （含實際腳本與卷宗路徑、埠號）；沒換到時 app.js 會補回通用寫法。 -->
   <div id="conn-banner" class="conn-banner hidden" role="alert">
     連不到本機檢視器伺服器——它可能已被關掉。請回終端機重新啟動：
-    <code>python .claude/skills/jarvis/scripts/viewer_server.py --dossier &lt;你的卷宗資料夾&gt;</code>
+    <code id="restart-cmd">__RESTART_CMD__</code>
   </div>
 
   <main id="stage">
@@ -50,7 +57,7 @@
 
     <section id="canvas-wrap">
       <!-- confirm bar：改寫器回問句時浮現 -->
-      <div id="confirm-bar" class="confirm-bar hidden">
+      <div id="confirm-bar" class="confirm-bar hidden" aria-live="assertive">
         <span id="confirm-text" class="confirm-text"></span>
         <div class="confirm-actions">
           <button id="confirm-yes" class="primary">對，就這樣</button>
@@ -59,7 +66,18 @@
       </div>
 
       <!-- toast：錯誤或狀態訊息 -->
-      <div id="toast" class="toast hidden"></div>
+      <div id="toast" class="toast hidden" aria-live="polite"></div>
+
+      <!-- 手勢說明：第一次用的人靠這裡學會「怎麼畫」（按 ？ 或 Esc 開關） -->
+      <div id="legend" class="legend hidden" role="note">
+        <div class="legend-title">在圖上可以這樣畫</div>
+        <div><span class="k">兩框之間畫一條線</span>把它們連起來（接著在線旁點一下打字＝這條線的標籤）</div>
+        <div><span class="k">圈住幾個框</span>把它們歸成一組（在圈內點一下打字＝這組的名字）</div>
+        <div><span class="k">在框或線上打個叉</span>刪掉它</div>
+        <div><span class="k">點一下</span>打字——點在框上＝改那個框的文字</div>
+        <div><span class="k">Ctrl+Z／Ctrl+Y</span>復原／重做；◫ 橡皮擦可整筆擦掉</div>
+        <div><span class="k">整理</span>把上面的塗鴉變成乾淨的新圖（存回檔案）</div>
+      </div>
 
       <!-- 底層：mermaid 渲染出的 SVG（唯讀真相源） -->
       <div id="diagram"><div class="placeholder">挑左邊一張圖開始…</div></div>

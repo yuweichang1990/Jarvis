@@ -31,6 +31,7 @@ CLI 用法：
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import sys
 import tempfile
@@ -177,8 +178,10 @@ def read_manifest(dossier_abs: Path) -> dict[str, dict]:
 def list_diagrams(dossier_abs: Path) -> list[dict]:
     """圖清單＝.design/diagrams.json 的鍵 ∪ diagrams/*.mmd 檔案（聯集、去重、排序）。
 
-    每筆：{"file": str, "name": str|None, "approxNote": str|None}。
+    每筆：{"file": str, "name": str|None, "approxNote": str|None, "registered": bool}。
     只在 manifest 登記的圖才有 name／approxNote，孤兒圖兩者為 None。
+    registered＝這張圖是否登記在卷宗清單裡：True 才能整理（改），
+    False 是「只在檔案系統、沒收進卷宗」的孤兒圖，前端據此標成唯讀。
     """
     manifest = read_manifest(dossier_abs)
     files: set[str] = set(manifest.keys())
@@ -196,6 +199,7 @@ def list_diagrams(dossier_abs: Path) -> list[dict]:
                 "file": f,
                 "name": info.get("name"),
                 "approxNote": info.get("approxNote"),
+                "registered": f in manifest,
             }
         )
     return entries
@@ -355,8 +359,38 @@ class _ViewerHandler(BaseHTTPRequestHandler):
         if not target.is_file():
             self._send_json(404, {"error": f"找不到 {name}"})
             return
+        # index.html 特案：把「重啟指令」占位符換成真值再送出。
+        # 前端連線中斷的橫幅要顯示「怎麼重開」，但真正的腳本路徑、卷宗、
+        # 連接埠只有伺服器知道；前端寫死會給錯的路徑，反而誤導人。
+        if name == "index.html":
+            self._serve_index_html(target)
+            return
         ctype = _CONTENT_TYPES.get(target.suffix, "application/octet-stream")
         self._send_bytes(200, target.read_bytes(), ctype)
+
+    def _serve_index_html(self, target: Path) -> None:
+        """供應 index.html：把 __RESTART_CMD__ 占位符換成真實重啟指令再送。
+
+        白話：這頁的連線中斷橫幅要教人「怎麼把伺服器重新開起來」，那串
+        指令的真值（本腳本路徑、卷宗目錄、連接埠）只有伺服器當下才知道，
+        所以在送出頁面時當場填進去，並經 html.escape 消毒（防 XSS）。
+        占位符不存在（舊版或別種 HTML）→ 原樣送出（fail-open，不擋既有頁面）。
+        """
+        page = target.read_text(encoding="utf-8")
+        token = "__RESTART_CMD__"
+        if token in page:
+            script_path = Path(__file__).resolve()
+            dossier_abs: Path = self._config["dossier_abs"]
+            port = self.server.server_address[1]  # type: ignore[attr-defined]
+            # 路徑一律加雙引號：Windows 常見「My Documents」「OneDrive - 公司名」
+            # 這類含空白的路徑，不加引號的話貼進終端機會被拆成好幾截、跑不起來。
+            restart_cmd = (
+                f'python "{script_path}" --dossier "{dossier_abs}" --port {port}'
+            )
+            page = page.replace(token, html.escape(restart_cmd))
+        self._send_bytes(
+            200, page.encode("utf-8"), _CONTENT_TYPES[".html"]
+        )
 
     def _serve_mermaid(self) -> None:
         mermaid_path: Path = self._config["mermaid_path"]
@@ -445,6 +479,20 @@ class _ViewerHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": f"找不到圖：{rel}"})
             return
 
+        # ② 孤兒圖早退：這張圖沒登記進 .design/diagrams.json（查無 catalogId），
+        #    只能看不能改。趁還沒讀手勢、還沒跑改寫＋語法檢查這條要 1–5 秒的
+        #    昂貴管線之前先擋下，省下白工，並回一句白話下一步（fail-closed）。
+        catalog_id = catalog_id_for(dossier_abs, rel)
+        if catalog_id is None:
+            self._send_json(
+                200,
+                {
+                    "error": "這張圖還沒登記進卷宗清單，目前只能看、不能改——"
+                    "請回 jarvis 對談把它收進卷宗後，再來整理。"
+                },
+            )
+            return
+
         gestures = payload.get("gestures")
         if not isinstance(gestures, list):
             self._send_json(400, {"error": "gestures 必須是陣列"})
@@ -452,14 +500,14 @@ class _ViewerHandler(BaseHTTPRequestHandler):
 
         current_mmd = target.read_text(encoding="utf-8")
 
-        # ② 不可信文字先過清洗通道（不變式 15）：頂層 text ＋ 每個手勢的 text/name
+        # ③ 不可信文字先過清洗通道（不變式 15）：頂層 text ＋ 每個手勢的 text/name
         raw_text = payload.get("text")
         clean_text = (
             sanitize(raw_text)["text"] if isinstance(raw_text, str) else None
         )
         clean_gestures = [_sanitize_gesture(g) for g in gestures]
 
-        # ③ 交給改寫器（C-16，AI 判讀）——以模組層 rewrite_mmd 呼叫（可 monkeypatch）
+        # ④ 交給改寫器（C-16，AI 判讀）——以模組層 rewrite_mmd 呼叫（可 monkeypatch）
         try:
             result = rewrite_mmd(current_mmd, clean_gestures, clean_text)
         except Exception as exc:  # noqa: BLE001 - 改寫器任何失敗都轉成 error，不落盤
@@ -470,7 +518,7 @@ class _ViewerHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"error": "改寫器回傳格式不正確"})
             return
 
-        # ④ 歧義先問：改寫器回 question → 原封轉回前端（passthrough，不落盤）
+        # ⑤ 歧義先問：改寫器回 question → 原封轉回前端（passthrough，不落盤）
         if "question" in result:
             self._send_json(200, {"question": result["question"]})
             return
@@ -480,18 +528,24 @@ class _ViewerHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"error": "改寫器未提供有效的 new_mmd"})
             return
 
-        # ⑤ 語法檢查：沒過就不落盤（fail-closed）
+        # ⑥ 語法檢查：沒過就不落盤（fail-closed）
         lint = lint_text(new_mmd)
         if not lint.get("ok"):
             self._send_json(200, {"error": f"語法檢查未過：{lint.get('error')}"})
             return
 
-        # ⑥ 落盤：catalogId 從 manifest 查，經卷宗寫入器更新該圖
+        # ⑦ 落盤：catalogId 在步驟②查過一次（讓孤兒圖免跑昂貴管線），但改寫＋
+        #    語法檢查要花好幾秒——這段期間 manifest 可能被外部改掉（例如 jarvis
+        #    對談剛好在整理卷宗）。落盤前用「現在的」manifest 再查一次（很便宜，
+        #    只是讀一個 JSON），登記已被移除就不寫（fail-closed）。
         catalog_id = catalog_id_for(dossier_abs, rel)
         if catalog_id is None:
             self._send_json(
                 200,
-                {"error": f"無法判定 {rel} 的 catalogId（.design/diagrams.json 未登記）"},
+                {
+                    "error": "這張圖剛剛被移出卷宗清單（整理期間清單變了），"
+                    "為了不寫錯，這次先不改。請確認卷宗狀態後再試一次。"
+                },
             )
             return
         try:

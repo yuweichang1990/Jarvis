@@ -48,7 +48,10 @@
     svgEl.querySelectorAll("g.node").forEach(function (g) {
       const id = nodeIdFromDom(g);
       if (!id) return;
-      nodes.push({ id: id, rect: toLocalRect(g, originRect) });
+      // label＝框上顯示的文字（提示訊息給人看時用它，不用內部 id）；
+      // 摺疊多餘空白（mermaid 換行渲染會夾進換行與縮排）。
+      const label = (g.textContent || "").replace(/\s+/g, " ").trim();
+      nodes.push({ id: id, rect: toLocalRect(g, originRect), label: label });
     });
 
     // 邊：用 getPointAtLength 取樣成折線，逐點換算到本地座標

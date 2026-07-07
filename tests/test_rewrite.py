@@ -91,6 +91,54 @@ def test_connect_between_inline_defined_nodes() -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# connect 去重：同方向早就有邊時不重複畫（使用者重複連同一條線不該默默長出兩條）
+# ──────────────────────────────────────────────────────────────────────────────
+def test_connect_duplicate_edge_no_text_is_idempotent() -> None:
+    """重連一條已存在、沒帶文字的邊 → 原圖一字不差（冪等，不新增重複邊）。"""
+    # BASIC_MMD 裡 A --> B 已存在；再連一次 A→B 應該什麼都不改
+    gestures = [{"kind": "connect", "from": "A", "to": "B", "confidence": 1.0}]
+    new = rewrite_mmd(BASIC_MMD, gestures)["new_mmd"]
+    assert new == BASIC_MMD
+
+
+def test_connect_duplicate_edge_with_text_labels_existing_edge() -> None:
+    """重連一條已存在的邊、但這次帶文字 → 只把標籤補到那條既有邊，不新增邊。"""
+    gestures = [
+        {"kind": "connect", "from": "A", "to": "B", "text": "回報", "confidence": 1.0}
+    ]
+    new = rewrite_mmd(BASIC_MMD, gestures)["new_mmd"]
+    # 既有那條 A→B 被補上標籤（原本無標籤的 "A --> B" 因此不再出現）
+    assert 'A -->|"回報"| B' in new
+    assert "A --> B" not in new
+    # 邊數不變（沒有多長出一條重複的 A→B）
+    assert _edge_count(new) == _edge_count(BASIC_MMD)
+
+
+def test_connect_opposite_direction_still_appends() -> None:
+    """去重看方向：只有反向 B→C 存在時，連 C→B 仍要新增一條邊。"""
+    # BASIC_MMD 有 B --> C，但沒有 C --> B
+    gestures = [{"kind": "connect", "from": "C", "to": "B", "confidence": 1.0}]
+    new = rewrite_mmd(BASIC_MMD, gestures)["new_mmd"]
+    assert "C --> B" in new
+    assert _edge_count(new) == _edge_count(BASIC_MMD) + 1
+
+
+def test_connect_duplicate_edge_inside_subgraph_is_deduped() -> None:
+    """既有邊藏在 subgraph 裡也算數（all_edges 會遞迴找）→ 重連仍冪等、不新增。"""
+    sub_mmd = (
+        "flowchart LR\n"
+        '    subgraph G1["群組"]\n'
+        "        A --> B\n"
+        "    end\n"
+    )
+    gestures = [{"kind": "connect", "from": "A", "to": "B", "confidence": 1.0}]
+    new = rewrite_mmd(sub_mmd, gestures)["new_mmd"]
+    # 與「不套任何手勢」的結果完全相同＝這次連線是真正的空操作
+    assert new == rewrite_mmd(sub_mmd, [])["new_mmd"]
+    assert _edge_count(new) == 1
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # group：建 subgraph 並把成員歸入
 # ──────────────────────────────────────────────────────────────────────────────
 def test_group_creates_subgraph_with_members_inside() -> None:

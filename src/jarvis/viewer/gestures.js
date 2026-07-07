@@ -129,6 +129,35 @@
     );
   }
 
+  /* 帶原因的主判定：判不出手勢時，盡量說出「差在哪」，讓上層給出有用的提示。
+   * 回 { gesture, reason }——gesture 為 null 時 reason 可能是：
+   *   "group-empty"  ＝ 畫了封閉曲線（想圈選），但圈裡沒有任何框
+   *   "self-connect" ＝ 起點與終點落在同一個框（本工具不支援自我連線）
+   *   null           ＝ 看不出來（維持籠統提示）
+   */
+  function classifyStrokeDetailed(stroke, reg) {
+    const g = classifyStroke(stroke, reg);
+    if (g) return { gesture: g, reason: null };
+    return { gesture: null, reason: failureReason(stroke, reg) };
+  }
+
+  function failureReason(stroke, reg) {
+    if (stroke.length >= 4) {
+      const head = stroke[0];
+      const tail = stroke[stroke.length - 1];
+      const len = G.polylineLength(stroke);
+      if (len) {
+        const closure = Math.hypot(tail.x - head.x, tail.y - head.y) / len;
+        // 是封閉曲線（圈選的形狀）卻沒判成 group ＝ 圈裡沒有框
+        if (closure < 0.3) return "group-empty";
+      }
+    }
+    const a = endpointHit(stroke[0], reg.nodes);
+    const b = endpointHit(stroke[stroke.length - 1], reg.nodes);
+    if (a.node && b.node && a.node.id === b.node.id) return "self-connect";
+    return null;
+  }
+
   /* 寫字：文字錨點就近對到框或邊，產出 label 手勢。 */
   function classifyLabel(anchor, text, reg) {
     const nn = G.nearestNode(anchor, reg.nodes);
@@ -164,6 +193,7 @@
 
   global.Gestures = {
     classifyStroke: classifyStroke,
+    classifyStrokeDetailed: classifyStrokeDetailed,
     classifyLabel: classifyLabel,
   };
 })(window);
