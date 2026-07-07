@@ -26,6 +26,16 @@
 | `12-glossary.md` | 12 詞彙表 | 名詞對照（白話↔術語） | — |
 | `open-questions.md` | （附錄） | 已拍板決議（2026-07-03 全數拍板） | — |
 
+## 權威檔案對照表（spec 章節 ↔ 資料／程式的 truth 在哪）
+
+| spec 章節 | 出廠品（衝突時互相對照，發現漂移要回寫） |
+|---|---|
+| 8.1 資料模型 | `src/jarvis/schemas/*.schema.json`（機器驗證的契約本體） |
+| 8.3 路由規則 | `src/jarvis/data/router-rules.json` |
+| 8.4 StageGuide | `src/jarvis/stage-guides/**/v*.json`（版本化） |
+| 8.7 圖目錄 | `src/jarvis/data/catalog.json` |
+| 第 9 章 ADR | 架構類決策記這裡；產品／流程類記 `docs/decisions/` |
+
 ## 目前狀態
 
 - **階段**：arc42 規格**已定稿並通過審查**；`open-questions.md` 8 項已於 2026-07-03 全數拍板（預設全收，技能名定為 `jarvis`）。**P0–P5 已於 2026-07-04 全數實作完成並通過各階段退出條件**（10.4；驗收 1–9 全過）——程式碼在 `src/jarvis/`，元件分解、派工與完成紀錄見 `docs/PLAN.md`。

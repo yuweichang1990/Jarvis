@@ -12,6 +12,8 @@
      兩條路徑逐層往上找 node_modules；都找不到時錯誤訊息要列出找過的位置
      與兩種解法（易用性測試場次 5 Momo #3 的斷路 bug）。
   7. GET /api/diagram 回 JSON（content＋mtime），前端靠 mtime 輪詢偵測外部改圖。
+跨站防護（Host／Origin 檢查）與啟動體驗（stdout 提示、自動開瀏覽器）的
+測試拆在 tests/test_viewer_server_security.py（保持檔案小而聚焦）。
 
 遵循 TDD：先寫這些測試（紅），再實作 viewer_server.py（綠）。
 前端 HTML/JS 的互動行為由另一支 Playwright E2E 驗，不在此檔範圍。
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
 import time
 import urllib.error
@@ -78,6 +81,19 @@ def dossier(tmp_path: Path) -> Path:
     return d
 
 
+def _repo_mermaid_available() -> bool:
+    """偵測「真的」瀏覽器版 mermaid 是否找得到（repo 有跑過 npm install）。
+
+    找不到就讓依賴真檔的測試 skip（而不是 fail）——乾淨環境（例如 CI）
+    不裝 node 也要能跑其餘測試。
+    """
+    try:
+        viewer_server.find_mermaid_js()
+        return True
+    except RuntimeError:
+        return False
+
+
 @pytest.fixture
 def fake_mermaid(tmp_path: Path) -> Path:
     """一個很小的假 mermaid.min.js，讓 /vendor 測試快速且不依賴真檔（3.5MB）。"""
@@ -90,36 +106,58 @@ def fake_mermaid(tmp_path: Path) -> Path:
 def running_server(
     dossier_path: Path, mermaid_path: Path | None = None
 ) -> Iterator[str]:
-    """把伺服器起在隨機 port 的背景執行緒，yield base_url，結束時關閉。"""
-    srv: ThreadingHTTPServer = viewer_server.build_server(
-        str(dossier_path), port=0, mermaid_path=mermaid_path
-    )
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
-    t.start()
-    try:
-        port = srv.server_address[1]
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        srv.shutdown()
-        srv.server_close()
-        t.join(timeout=5)
+    """把伺服器起在隨機 port 的背景執行緒，yield base_url，結束時關閉。
+
+    mermaid_path=None 時注入一個極小的假 mermaid.min.js：這些測試驗的是
+    HTTP 端點行為，不需要真的 mermaid，這樣「沒跑過 npm install 的乾淨環境」
+    （例如 CI）也能跑。真檔的探索邏輯由 TestFindMermaidJs（tmp 佈景）與
+    test_find_mermaid_js_discovers_real_file（真 node_modules）專門驗。
+    """
+    with tempfile.TemporaryDirectory() as td:
+        if mermaid_path is None:
+            mermaid_path = Path(td) / "mermaid.min.js"
+            mermaid_path.write_text(
+                "/* fake mermaid for unit tests */\nvar mermaid={};\n",
+                encoding="utf-8",
+            )
+        srv: ThreadingHTTPServer = viewer_server.build_server(
+            str(dossier_path), port=0, mermaid_path=mermaid_path
+        )
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            port = srv.server_address[1]
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(timeout=5)
 
 
-def _get(url: str) -> tuple[int, bytes, str]:
-    """GET，回 (status, body_bytes, content_type)。4xx/5xx 不丟例外。"""
+def _get(url: str, headers: dict[str, str] | None = None) -> tuple[int, bytes, str]:
+    """GET，回 (status, body_bytes, content_type)。4xx/5xx 不丟例外。
+
+    headers 可注入自訂標頭（例如假 Host，模擬 DNS rebinding 攻擊）。
+    """
+    req = urllib.request.Request(url, headers=headers or {})
     try:
-        with urllib.request.urlopen(url, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.status, resp.read(), resp.headers.get("Content-Type", "")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read(), exc.headers.get("Content-Type", "")
 
 
-def _post_json(url: str, payload: dict) -> tuple[int, dict]:
-    """POST JSON，回 (status, 解析後的 JSON body)。4xx/5xx 不丟例外。"""
+def _post_json(
+    url: str, payload: dict, headers: dict[str, str] | None = None
+) -> tuple[int, dict]:
+    """POST JSON，回 (status, 解析後的 JSON body)。4xx/5xx 不丟例外。
+
+    headers 可注入自訂標頭（例如跨站 Origin／假 Host，模擬外部網頁攻擊）。
+    """
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         url, data=data, method="POST",
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **(headers or {})},
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
@@ -485,6 +523,10 @@ class TestVendorMermaid:
         assert b"mermaid" in body
         assert "javascript" in ct.lower()
 
+    @pytest.mark.skipif(
+        not _repo_mermaid_available(),
+        reason="瀏覽器版 mermaid 未安裝（node_modules）。請在 repo 根目錄執行：npm install",
+    )
     def test_find_mermaid_js_discovers_real_file(self) -> None:
         """啟動時的探索邏輯能在 repo node_modules 找到真的 mermaid。"""
         p = viewer_server.find_mermaid_js()

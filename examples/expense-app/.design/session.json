@@ -1,0 +1,74 @@
+{
+  "phase": "arch_design",
+  "intentCategory": "structure",
+  "lastUserIntent": "想先看看整個 App 大概會長什麼樣",
+  "axisMaturity": {
+    "problemAndAudience": 0.8,
+    "userFlow": 0.75,
+    "businessValue": 0.7
+  },
+  "cards": [
+    {
+      "type": "intent",
+      "title": "誰在用",
+      "body": "雙薪小家庭的爸媽，兩人都會花錢，都想看得到全家的帳"
+    },
+    {
+      "type": "intent",
+      "title": "痛在哪",
+      "body": "各記各的帳對不起來，月底只知道錢不夠，說不出花去哪"
+    },
+    {
+      "type": "flow",
+      "title": "隨手記一筆",
+      "body": "買完東西打開 App，輸入金額、選分類，三秒內記完",
+      "unresolvedFields": [
+        "要不要做發票掃描"
+      ]
+    },
+    {
+      "type": "flow",
+      "title": "月底看報表",
+      "body": "月底打開 App 看全家花費總覽，按分類看哪裡花最多"
+    },
+    {
+      "type": "value",
+      "title": "看得到就省得下",
+      "body": "全家花費攤在眼前，冤枉錢自然會變少",
+      "status": "assumption"
+    },
+    {
+      "type": "value",
+      "title": "共用比各記各的黏",
+      "body": "帳本全家一起用，比一個人記帳更不容易半途而廢",
+      "status": "assumption",
+      "unresolvedFields": [
+        "願不願意為這個付月費"
+      ]
+    }
+  ],
+  "diagrams": [
+    {
+      "catalogId": "bridge",
+      "file": "diagrams/00-bridge.mmd",
+      "state": "rendered"
+    },
+    {
+      "catalogId": "er",
+      "file": "diagrams/er.mmd",
+      "state": "rendered"
+    },
+    {
+      "catalogId": "high-level-arch",
+      "file": "diagrams/high-level-arch.mmd",
+      "state": "rendered"
+    }
+  ],
+  "challenges": [
+    {
+      "angle": "兩個人同時改同一筆帳，誰蓋掉誰？離線記的帳回線後怎麼合併？",
+      "severity": "medium",
+      "answered": false
+    }
+  ]
+}

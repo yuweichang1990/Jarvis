@@ -1,0 +1,7 @@
+flowchart LR
+    App["手機 App\n（記帳入口）"]
+    Core["記帳核心\n（帳目與報表）"]
+    Notify["提醒服務\n（超支與月報推播）"]
+
+    App --> Core
+    Core --> Notify

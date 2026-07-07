@@ -1,0 +1,17 @@
+{
+  "diagrams/00-bridge.mmd": {
+    "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似",
+    "catalogId": "bridge",
+    "name": "開場橋接圖"
+  },
+  "diagrams/er.mmd": {
+    "approxNote": null,
+    "catalogId": "er",
+    "name": "ER 圖"
+  },
+  "diagrams/high-level-arch.mmd": {
+    "approxNote": null,
+    "catalogId": "high-level-arch",
+    "name": "架構總覽"
+  }
+}

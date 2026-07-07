@@ -159,3 +159,44 @@ def test_session_accepts_challenge_consent() -> None:
     obj = _load("session-valid.json")
     obj["challengeConsent"] = True
     validate(obj, "session")
+
+
+# ---------- 錯誤訊息逐條列出（乾淨視角測試建議：一趟看完全部錯，不必修一條跑一次） ----------
+
+
+def test_multiple_errors_all_listed_with_paths() -> None:
+    """多條錯誤 → 訊息逐條列出，每條含 JSON 路徑，並註明總數。"""
+    obj = _load("session-valid.json")
+    obj["phase"] = "nope"                     # 錯 1
+    obj["intentCategory"] = "nope"            # 錯 2
+    obj["axisMaturity"]["userFlow"] = 1.5     # 錯 3
+    with pytest.raises(SchemaValidationError) as exc_info:
+        validate(obj, "session")
+    msg = str(exc_info.value)
+    assert "共 3 條錯誤" in msg
+    # 每條錯都要列出來（含 JSON 路徑），不能只講第一條
+    assert "$.phase" in msg
+    assert "$.intentCategory" in msg
+    assert "$.axisMaturity.userFlow" in msg
+
+
+def test_first_error_path_stays_at_message_front() -> None:
+    """第一條錯的路徑資訊保持在訊息最前（第一行），既有依欄位名找錯的用法不變。"""
+    obj = _load("session-valid.json")
+    obj["phase"] = "nope"
+    obj["axisMaturity"]["userFlow"] = 1.5
+    with pytest.raises(SchemaValidationError) as exc_info:
+        validate(obj, "session")
+    first_line = str(exc_info.value).splitlines()[0]
+    assert first_line.startswith("session: $.")
+
+
+def test_more_than_ten_errors_truncated_with_note() -> None:
+    """錯誤超過 10 條 → 只列前 10 條，並註明還剩幾條沒列（訊息不洗版）。"""
+    # 兩筆空 catalog 條目：每筆缺 8 個必填欄位 → 遠超 10 條錯誤
+    with pytest.raises(SchemaValidationError) as exc_info:
+        validate([{}, {}], "catalog")
+    msg = str(exc_info.value)
+    assert "  10. " in msg, "要列到第 10 條"
+    assert "  11. " not in msg, "第 11 條起不再列出"
+    assert "未列出" in msg, "超過上限要註明還有幾條沒列"

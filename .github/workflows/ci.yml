@@ -1,0 +1,24 @@
+# CI：push／PR 都跑「快測試」（-m "not slow"）。
+# 白話：慢測試要 mmdc（mermaid-cli＋headless 瀏覽器，安裝很重），CI 先不跑；
+# 快測試已驗證過在「沒跑 npm install 的乾淨環境」也能全綠（需要 node 的測試會自動 skip）。
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安裝測試相依（只有 Python：jsonschema＋pytest）
+        run: pip install -r requirements-dev.txt
+
+      - name: 跑快測試（排除 mmdc 真渲染的慢測試）
+        run: python -m pytest -m "not slow" -q

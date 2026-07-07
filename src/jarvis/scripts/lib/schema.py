@@ -51,21 +51,47 @@ def _validator(schema_name: str) -> Draft202012Validator:
     return _cache[schema_name]
 
 
+# 錯誤逐條列出的上限：超過就只列前 10 條，並註明還剩幾條沒列
+_MAX_LISTED_ERRORS = 10
+
+
+def _format_errors(schema_name: str, errors: list[Any]) -> str:
+    """把驗證錯誤排成「第一條在最前＋逐條列出」的多行訊息。
+
+    白話：以前只講「第一條錯＋總共幾條」，錯很多時得修一條跑一次很折磨。
+    現在一次把每條錯都列出來（每條含 JSON 路徑，最多 10 條，超過註明），
+    一趟就能全修完。第一行保持「schema 名: 路徑: 訊息」的舊格式，
+    既有依欄位名找錯的測試與呼叫端不受影響。
+    """
+    first = errors[0]
+    header = (
+        f"{schema_name}: {_json_path(first.absolute_path)}: {first.message}"
+        f"（共 {len(errors)} 條錯誤）"
+    )
+    if len(errors) == 1:
+        return header
+    shown = errors[:_MAX_LISTED_ERRORS]
+    lines = [
+        f"  {i}. {_json_path(e.absolute_path)}: {e.message}"
+        for i, e in enumerate(shown, start=1)
+    ]
+    if len(errors) > len(shown):
+        lines.append(f"  …另有 {len(errors) - len(shown)} 條錯誤未列出")
+    return "\n".join([header, "全部錯誤如下：", *lines])
+
+
 def validate(obj: Any, schema_name: str) -> Any:
     """驗證通過回傳 obj 的 deep copy（不可變原則：呼叫端拿到的與原件解耦）。
 
-    失敗 raise SchemaValidationError，訊息含第一個錯的欄位路徑與錯誤總數。
+    失敗 raise SchemaValidationError；訊息第一行是第一條錯（含欄位路徑與
+    錯誤總數），其後逐條列出每一條錯（各含 JSON 路徑，最多 10 條）。
     """
     errors = sorted(
         _validator(schema_name).iter_errors(obj),
         key=lambda e: (len(list(e.absolute_path)), str(list(e.absolute_path))),
     )
     if errors:
-        first = errors[0]
-        raise SchemaValidationError(
-            f"{schema_name}: {_json_path(first.absolute_path)}: {first.message}"
-            f"（共 {len(errors)} 條錯誤）"
-        )
+        raise SchemaValidationError(_format_errors(schema_name, errors))
     return copy.deepcopy(obj)
 
 

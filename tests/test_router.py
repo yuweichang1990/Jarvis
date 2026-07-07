@@ -279,3 +279,25 @@ class TestCLI:
             '"axisMaturity":{"problemAndAudience":0.1,"userFlow":0.1,"businessValue":0.1}}'
         )
         assert proc.returncode == 2
+
+    def test_help_shows_minimal_example_and_schema_pointer(self) -> None:
+        """--help 要給「最小可用範例」＋指向 schema 定義檔（新手照抄就能跑）。
+
+        白話：乾淨視角測試發現，光看參數說明不知道 --signal-file 的 JSON
+        長什麼樣。所以 --help 的結尾（epilog）要有一份可直接照抄的訊號
+        內容範例，並告訴人完整欄位定義在 session.schema.json。
+        """
+        proc = subprocess.run(
+            [sys.executable, str(_CLI_SCRIPT), "--help"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert proc.returncode == 0
+        # 範例要含訊號三件套的欄位名，照抄即可用
+        assert '"phase"' in proc.stdout
+        assert '"intentCategory"' in proc.stdout
+        assert '"axisMaturity"' in proc.stdout
+        assert "--signal-file" in proc.stdout
+        # 指向完整欄位定義
+        assert "session.schema.json" in proc.stdout

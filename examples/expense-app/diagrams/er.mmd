@@ -1,0 +1,24 @@
+erDiagram
+    ACCOUNT ||--|{ USER : "有成員（一人可加入幾本帳？待釐清）"
+    USER ||--o{ TRANSACTION : "記錄"
+    ACCOUNT ||--o{ TRANSACTION : "收錄"
+    CATEGORY ||--o{ TRANSACTION : "分類"
+
+    USER {
+        string id
+        string name
+    }
+    ACCOUNT {
+        string id
+        string name
+    }
+    TRANSACTION {
+        string id
+        int amount
+        date spentAt
+        string note
+    }
+    CATEGORY {
+        string id
+        string name
+    }

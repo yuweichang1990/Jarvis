@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 把技能套件 src/jarvis/ 佈署到 .claude/skills/jarvis/（開發用）
 # 用法：
-#   ./scripts/install-skill.sh            # 佈到本 repo 的 .claude/skills/jarvis
-#   ./scripts/install-skill.sh --global   # 佈到 ~/.claude/skills/jarvis
+#   ./scripts/install-skill.sh            # 佈到本 repo 的 .claude/skills/jarvis（只在本 repo 生效）
+#   ./scripts/install-skill.sh --global   # 佈到 ~/.claude/skills/jarvis（所有專案生效）
+#（PowerShell 版 scripts/install-skill.ps1 的對應參數是 -Global，行為相同）
 # 原始碼唯一真相源在 src/jarvis/；佈署目標是產物，每次執行整份重建。
 set -euo pipefail
 
@@ -27,3 +28,15 @@ rsync -a --exclude "__pycache__" "$source_dir/" "$target/" 2>/dev/null \
   || { cp -r "$source_dir" "$target"; find "$target" -type d -name "__pycache__" -exec rm -rf {} +; }
 
 echo "已佈署：$source_dir -> $target"
+
+# 成功收尾：用白話告訴使用者下一步能做什麼
+echo ""
+echo "下一步："
+echo "  1. 在 Claude Code 對它說：『我想做一個⋯⋯』就開始。"
+if [[ "${1:-}" == "--global" ]]; then
+  echo "  2. 已裝到 ~/.claude/skills/jarvis，所有專案都能用。"
+else
+  echo "  2. 目前只裝進本 repo；要在所有專案用，加 --global 重跑（PowerShell 版是 -Global）。"
+fi
+echo "  3. 想在圖上手繪，一行啟動檢視器："
+echo "     python $target/scripts/viewer_server.py --dossier <卷宗資料夾>"

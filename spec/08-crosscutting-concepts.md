@@ -15,6 +15,7 @@ classDiagram
     +IntentCategory intentCategory
     +string lastUserIntent
     +DossierRef dossier
+    +bool challengeConsent
   }
   class IntentAxes {
     +Axis problemAndAudience
@@ -94,16 +95,20 @@ classDiagram
 
 ```
 AnchoredGesture {
-  kind:        "connect" | "label" | "group" | "delete"
+  kind:        "connect" | "label" | "group" | "delete" | "style"
   from?:       nodeId          // connect：邊的起點框
   to?:         nodeId          // connect：邊的終點框
   target?:     nodeId | edgeId // label/delete：作用對象
   text?:       string          // label：標籤或新名（已過清洗通道）
   members?:    nodeId[]        // group：被圈起來的框
   name?:       string          // group：subgraph 名稱
+  property?:   "theme" | "direction" | "nodeSpacing"  // style：語意級版面屬性（ADR-11）
+  value?:      string          // style：屬性值（主題名／LR·TB·RL·BT／間距）
   confidence:  float           // 幾何對位的把握；低於門檻 → 先問使用者再動手
 }
 ```
+
+> **2026-07-04 增補**：`SessionState.challengeConsent`（本場質詰概括同意）見 ADR-10；`style` 手勢（語意級版面指令）見 ADR-11。權威 schema 檔在 `src/jarvis/schemas/`（對照表見 spec/README）。
 
 ## 8.2 卷宗持久化結構（ER 圖）
 

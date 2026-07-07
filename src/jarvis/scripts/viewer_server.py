@@ -18,6 +18,11 @@
   - 所有不可信文字（手寫／口述）先過清洗通道 sanitize 再交給改寫器。
   - 語法檢查沒過就絕不落盤（不寫半套）。
   - 手擺的位置不保存（整理的是意思不是位置，ADR-2）——這由前端重畫時清空墨水達成。
+  - 跨站防護：雖然只綁 127.0.0.1，別的網站的網頁仍可能叫你的瀏覽器
+    「幫它」對本機發請求（drive-by／DNS rebinding）。因此每個請求都驗
+    Host 標頭必須指向本機，POST 再驗 Origin 標頭必須同源；不合就回 403，
+    卷宗一個字都不會動。無 Origin 的請求（如 curl）照常放行——瀏覽器發
+    跨站請求時一定會帶 Origin，所以這樣就足以擋掉外部網頁。
 
 CLI 用法：
     python src/jarvis/scripts/viewer_server.py --dossier <dir> [--port 8765]
@@ -272,9 +277,53 @@ class _ViewerHandler(BaseHTTPRequestHandler):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self._send_bytes(status, body, "application/json; charset=utf-8")
 
+    # ── 跨站防護（Host／Origin 檢查）────────────────────────────────────────
+
+    def _reject_cross_site(self, *, check_origin: bool) -> bool:
+        """跨站防護：擋掉「別的網站叫瀏覽器代發」的請求（fail-closed）。
+
+        白話：這台伺服器只綁本機，但惡意網頁仍可能叫你的瀏覽器幫它對
+        127.0.0.1 發請求。兩道檢查：
+          ① Host 標頭必須是 127.0.0.1:<port> 或 localhost:<port>——擋
+             DNS rebinding（用假網域名指到 127.0.0.1 來繞過同源限制）。
+          ② （只在 check_origin=True 時）Origin 標頭存在時必須同源
+             （http://127.0.0.1:<port> 或 http://localhost:<port>）。
+             無 Origin（curl 等非瀏覽器工具）放行——瀏覽器發跨站請求
+             一定帶 Origin，所以這樣就足以擋掉外部網頁的 drive-by POST。
+
+        回 True 表示已擋下（403 已送出），呼叫端應直接 return。
+        """
+        port = self.server.server_address[1]  # type: ignore[attr-defined]
+        host = self.headers.get("Host")
+        if host not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            self._send_json(
+                403,
+                {
+                    "error": "已拒絕這次請求：它不是從本機檢視器網址發出的"
+                    "（Host 標頭不是 127.0.0.1/localhost，可能是外部網頁假冒）。"
+                },
+            )
+            return True
+        if check_origin:
+            origin = self.headers.get("Origin")
+            allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+            if origin is not None and origin not in allowed:
+                self._send_json(
+                    403,
+                    {
+                        "error": "已拒絕這次請求：它來自別的網站"
+                        "（Origin 不同源）。為防止外部網頁改寫你的卷宗，"
+                        "只有檢視器自己的頁面能送出整理請求。"
+                    },
+                )
+                return True
+        return False
+
     # ── GET ─────────────────────────────────────────────────────────────────
 
     def do_GET(self) -> None:  # noqa: N802 - http.server 介面命名
+        if self._reject_cross_site(check_origin=False):
+            return
         parsed = urlparse(self.path)
         route = parsed.path
 
@@ -348,6 +397,9 @@ class _ViewerHandler(BaseHTTPRequestHandler):
     # ── POST ────────────────────────────────────────────────────────────────
 
     def do_POST(self) -> None:  # noqa: N802 - http.server 介面命名
+        # 寫入端點：Host＋Origin 都要驗（郭老師發現的跨站改寫卷宗風險）
+        if self._reject_cross_site(check_origin=True):
+            return
         parsed = urlparse(self.path)
         if parsed.path != "/api/format":
             self._send_json(404, {"error": f"未知路徑：{parsed.path}"})
@@ -485,6 +537,16 @@ def build_server(
     return server
 
 
+def _open_browser(url: str) -> None:
+    """自動開瀏覽器；開不成不算錯，印一句提示請使用者自己貼網址即可。"""
+    try:
+        opened = webbrowser.open(url)
+    except Exception:  # noqa: BLE001 - 開瀏覽器失敗不影響伺服器運作
+        opened = False
+    if not opened:
+        print(f"（瀏覽器沒有自動開起來，請自己把這個網址貼到瀏覽器：{url}）")
+
+
 def _main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # Windows 主控台 cp950 → 強制 UTF-8
         if hasattr(stream, "reconfigure"):
@@ -507,10 +569,12 @@ def _main(argv: list[str] | None = None) -> int:
 
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/"
-    print(f"檢視器已上線：{url}")
-    print("在此視窗按 Ctrl+C 關閉伺服器。")
+    # 啟動成功必印這兩行（讓不熟終端機的人也知道「開哪裡、怎麼關」）
+    print(f"檢視器已啟動：{url}", flush=True)
+    print("（關掉這個視窗＝關掉檢視器）", flush=True)
     if not args.no_open:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        # 預設自動開瀏覽器；開不成不算錯（_open_browser 會印提示請人手動開）
+        threading.Timer(0.6, _open_browser, args=(url,)).start()
 
     try:
         server.serve_forever()

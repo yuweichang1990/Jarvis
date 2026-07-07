@@ -26,3 +26,4 @@
 | 2026-07-04 | 核准開發計畫 PLAN、目錄配置 `src/jarvis/`、mmdc 真渲染、O-3 設計階段結束 | [2026-07-04-plan-approval-and-tooling.md](2026-07-04-plan-approval-and-tooling.md) |
 | 2026-07-04 | 定位原則：把設計聊清楚——可給建議，絕不替拍板、不跳過討論、不寫程式 | [2026-07-04-design-not-code-principle.md](2026-07-04-design-not-code-principle.md) |
 | 2026-07-04 | 存活許願裁決：A 建議條款、B 質詰同意一場一次、C 語意級版面——做；D 死線護航——不做 | [2026-07-04-wishlist-rulings.md](2026-07-04-wishlist-rulings.md) |
+| 2026-07-04 | 授權定為 MIT；冷啟動前五建議＋安全修繕全數執行、spec 漂移補帳 | [2026-07-04-license-and-onboarding.md](2026-07-04-license-and-onboarding.md) |

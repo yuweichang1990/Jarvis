@@ -1,0 +1,132 @@
+{
+  "intent_md": "# 家庭記帳 App——意圖\n\n## 這是什麼\n\n一個全家共用的記帳 App：誰都能隨手記一筆，帳目即時同到同一本帳，月底自動整理成看得懂的報表，快超支時主動提醒。\n\n## 誰、什麼痛\n\n雙薪小家庭的爸媽。兩個人都會花錢，各記各的帳（或根本沒記），月底只知道「錢又不夠了」，卻說不出花去哪；想對帳得翻兩支手機加三張信用卡帳單，通常撐不過兩個月就放棄。\n\n## 情境\n\n- 買完菜、結完帳，站在超市門口三秒記完一筆。\n- 月底想知道「這個月全家花了多少、花在哪」，打開 App 直接看，不用自己加總。\n\n## 系統要能做到\n\n1. 三秒記完一筆（輸入金額、選分類，越少步驟越好）。\n2. 家人帳目即時同步（全家看到同一本帳）。\n3. 月底自動整理報表（按分類看哪裡花最多）。\n4. 快超支時提醒（不用等月底才知道）。\n\n## 價值假設（誠實標註）\n\n- 「看得到就省得下」目前只是假設，還沒被任何使用者證實。\n- 「共用帳本比各記各的更不容易放棄」也還是假設，待驗證。",
+  "architecture_md": "# 家庭記帳 App——架構\n\n## 系統長什麼樣\n\n整個系統就三塊（見 diagrams/high-level-arch.mmd）：\n\n- **手機 App**：記帳入口，家人各自裝在自己手機上。\n- **記帳核心**：管帳目與報表——收下每一筆帳、同步給全家、月底算報表。\n- **提醒服務**：快超支或月報出爐時，推播通知家人。\n\n箭頭代表「誰呼叫誰」：App 把帳交給記帳核心，記帳核心在需要時叫提醒服務發通知。\n\n## 資料的骨架\n\n資料就四樣東西（見 diagrams/er.mmd）：\n\n- **User（成員）**：家裡會記帳的人。\n- **Account（帳本）**：全家共用的那一本帳。\n- **Transaction（帳目）**：每一筆花費。\n- **Category（分類）**：買菜、交通、小孩用品……\n\n一個帳本有多位成員；每筆帳目由某位成員記錄、收進帳本、掛一個分類。「一個人能不能同時加入好幾本帳」對話中還沒聊到，圖上先標「待釐清」，不替使用者做決定。",
+  "cards": [
+    {
+      "type": "intent",
+      "title": "誰在用",
+      "body": "雙薪小家庭的爸媽，兩人都會花錢，都想看得到全家的帳"
+    },
+    {
+      "type": "intent",
+      "title": "痛在哪",
+      "body": "各記各的帳對不起來，月底只知道錢不夠，說不出花去哪"
+    },
+    {
+      "type": "flow",
+      "title": "隨手記一筆",
+      "body": "買完東西打開 App，輸入金額、選分類，三秒內記完",
+      "unresolvedFields": ["要不要做發票掃描"]
+    },
+    {
+      "type": "flow",
+      "title": "月底看報表",
+      "body": "月底打開 App 看全家花費總覽，按分類看哪裡花最多"
+    },
+    {
+      "type": "value",
+      "title": "看得到就省得下",
+      "body": "全家花費攤在眼前，冤枉錢自然會變少",
+      "status": "assumption"
+    },
+    {
+      "type": "value",
+      "title": "共用比各記各的黏",
+      "body": "帳本全家一起用，比一個人記帳更不容易半途而廢",
+      "status": "assumption",
+      "unresolvedFields": ["願不願意為這個付月費"]
+    }
+  ],
+  "decisions": [
+    {
+      "title": "先做共用帳本，不做個人私帳",
+      "tradeoff": "換到同步規則單純（全家就一本帳）；代價是想記私房錢的人第一版沒得用"
+    },
+    {
+      "title": "提醒走手機推播，不做站內信箱",
+      "tradeoff": "換到超支當下就看得到；代價是使用者關掉推播權限就完全收不到提醒"
+    }
+  ],
+  "openChallenges": [
+    {
+      "angle": "兩個人同時改同一筆帳，誰蓋掉誰？離線記的帳回線後怎麼合併？",
+      "severity": "medium",
+      "answered": false
+    }
+  ],
+  "diagrams": [
+    {
+      "catalogId": "bridge",
+      "file": "diagrams/00-bridge.mmd",
+      "mermaid": "flowchart LR\n  subgraph G[\"目標\"]\n    g1[\"月底知道錢花去哪\"]\n  end\n  subgraph I[\"意圖\"]\n    i1[\"全家共用一本帳\"]\n  end\n  subgraph S[\"情境\"]\n    s1[\"買完菜隨手記一筆\"]\n    s2[\"月底想看全家開銷\"]\n  end\n  subgraph C[\"系統要能做到\"]\n    c1[\"三秒記完一筆\"]\n    c2[\"家人帳目即時同步\"]\n    c3[\"月底自動整理報表\"]\n    c4[\"快超支時提醒\"]\n  end\n  g1 --> i1\n  i1 --> s1\n  i1 --> s2\n  s1 --> c1\n  s1 --> c2\n  s2 --> c3\n  s2 --> c4\n"
+    },
+    {
+      "catalogId": "er",
+      "file": "diagrams/er.mmd",
+      "mermaid": "erDiagram\n    ACCOUNT ||--|{ USER : \"有成員（一人可加入幾本帳？待釐清）\"\n    USER ||--o{ TRANSACTION : \"記錄\"\n    ACCOUNT ||--o{ TRANSACTION : \"收錄\"\n    CATEGORY ||--o{ TRANSACTION : \"分類\"\n\n    USER {\n        string id\n        string name\n    }\n    ACCOUNT {\n        string id\n        string name\n    }\n    TRANSACTION {\n        string id\n        int amount\n        date spentAt\n        string note\n    }\n    CATEGORY {\n        string id\n        string name\n    }\n"
+    },
+    {
+      "catalogId": "high-level-arch",
+      "file": "diagrams/high-level-arch.mmd",
+      "mermaid": "flowchart LR\n    App[\"手機 App\\n（記帳入口）\"]\n    Core[\"記帳核心\\n（帳目與報表）\"]\n    Notify[\"提醒服務\\n（超支與月報推播）\"]\n\n    App --> Core\n    Core --> Notify\n"
+    }
+  ],
+  "session": {
+    "phase": "arch_design",
+    "intentCategory": "structure",
+    "lastUserIntent": "想先看看整個 App 大概會長什麼樣",
+    "axisMaturity": {
+      "problemAndAudience": 0.8,
+      "userFlow": 0.75,
+      "businessValue": 0.7
+    },
+    "cards": [
+      {
+        "type": "intent",
+        "title": "誰在用",
+        "body": "雙薪小家庭的爸媽，兩人都會花錢，都想看得到全家的帳"
+      },
+      {
+        "type": "intent",
+        "title": "痛在哪",
+        "body": "各記各的帳對不起來，月底只知道錢不夠，說不出花去哪"
+      },
+      {
+        "type": "flow",
+        "title": "隨手記一筆",
+        "body": "買完東西打開 App，輸入金額、選分類，三秒內記完",
+        "unresolvedFields": ["要不要做發票掃描"]
+      },
+      {
+        "type": "flow",
+        "title": "月底看報表",
+        "body": "月底打開 App 看全家花費總覽，按分類看哪裡花最多"
+      },
+      {
+        "type": "value",
+        "title": "看得到就省得下",
+        "body": "全家花費攤在眼前，冤枉錢自然會變少",
+        "status": "assumption"
+      },
+      {
+        "type": "value",
+        "title": "共用比各記各的黏",
+        "body": "帳本全家一起用，比一個人記帳更不容易半途而廢",
+        "status": "assumption",
+        "unresolvedFields": ["願不願意為這個付月費"]
+      }
+    ],
+    "diagrams": [
+      { "catalogId": "bridge", "file": "diagrams/00-bridge.mmd", "state": "rendered" },
+      { "catalogId": "er", "file": "diagrams/er.mmd", "state": "rendered" },
+      { "catalogId": "high-level-arch", "file": "diagrams/high-level-arch.mmd", "state": "rendered" }
+    ],
+    "challenges": [
+      {
+        "angle": "兩個人同時改同一筆帳，誰蓋掉誰？離線記的帳回線後怎麼合併？",
+        "severity": "medium",
+        "answered": false
+      }
+    ]
+  }
+}

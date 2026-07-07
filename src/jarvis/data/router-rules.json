@@ -37,7 +37,7 @@
   {
     "when": {"phase": "arch_design", "intentCategory": ["interaction"]},
     "primary": "sequence",
-    "alternatives": ["data-flow"]
+    "alternatives": ["data-flow", "request-flow"]
   },
   {
     "when": {"phase": "arch_design", "intentCategory": ["data"]},

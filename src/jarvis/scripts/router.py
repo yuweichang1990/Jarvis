@@ -233,7 +233,21 @@ def _main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
 
-    parser = argparse.ArgumentParser(description="決定性選圖路由器 CLI（C-03）")
+    parser = argparse.ArgumentParser(
+        description="決定性選圖路由器 CLI（C-03）：把訊號（現在談到哪、想談什麼）換成該畫哪張圖",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "最小可用範例：\n"
+            "  ① 先存一個訊號檔 signal.json，內容像這樣（三個欄位都必填）：\n"
+            '     {"phase": "intent_open",\n'
+            '      "intentCategory": "unclear",\n'
+            '      "axisMaturity": {"problemAndAudience": 0.1, "userFlow": 0.1, "businessValue": 0.1}}\n'
+            "  ② 再執行：\n"
+            "     python src/jarvis/scripts/router.py --signal-file signal.json\n"
+            "     （命中會印出主圖＋備案的 JSON；exit 0 命中、2 訊號不合法、3 無命中）\n"
+            "訊號欄位的完整定義（合法值清單）見 src/jarvis/schemas/session.schema.json"
+        ),
+    )
     sig_group = parser.add_mutually_exclusive_group(required=True)
     sig_group.add_argument("--signal", metavar="JSON", help="訊號 JSON 字串")
     sig_group.add_argument("--signal-file", metavar="PATH", help="訊號 JSON 檔案路徑")

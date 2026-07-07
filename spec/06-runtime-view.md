@@ -46,11 +46,13 @@ sequenceDiagram
   C->>R: 感知訊號物件 {phase, axisMaturity, intentCategory}
   Note over R: 純函式：比對規則表 → 查圖目錄(8.7)，不碰 LLM
   R-->>C: {primary, alternatives[0..2]}（剛好一張主圖＋≤2 備案）
-  C-->>U: 「要不要開始把系統畫出來?」
-  U->>C: 點頭(交棒)
   C->>W: 寫 intent.md ＋ diagrams/00-bridge.mmd ＋ README
   W-->>U: 渲染標準圖＋長大的卷宗
+  C-->>U: 「要不要開始把系統畫出來?」（交棒邀請）
+  U->>C: 點頭→進架構半；搖頭→續釐清
 ```
+
+> **2026-07-04 修正**：本圖原把「寫 intent.md＋00-bridge.mmd」畫在交棒點頭**之後**，與 6.1 流程圖、4.3 的 P0 範例、10.4 退出條件（「一場短對話只產一張橋接圖即算完整成功」——前提是不交棒也成立）相矛盾。現已改為**先落盤再邀請交棒**，與其他三處及實作（SKILL.md 第 4 步）一致。
 
 ## 6.3 循序圖②：架構半 propose-then-challenge（盤問是閘門）
 

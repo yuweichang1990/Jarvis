@@ -82,6 +82,19 @@ def test_router_p1_rules_cover_all_six_intent_diagrams() -> None:
             "value-stream", "capability-map"} <= reachable
 
 
+def test_router_request_flow_reachable_as_alternative() -> None:
+    """回歸（乾淨視角測試發現）：request-flow 原本從任何規則都端不出來，現為互動類備案。"""
+    signal = json.dumps({
+        "phase": "arch_design", "intentCategory": "interaction",
+        "axisMaturity": {"problemAndAudience": 0.9, "userFlow": 0.9, "businessValue": 0.9},
+    })
+    proc = _run("router.py", "--signal", signal)
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout)
+    assert result["primary"]["id"] == "sequence"
+    assert "request-flow" in [a["id"] for a in result["alternatives"]]
+
+
 def test_router_p3_drilldown_and_ops_reachability() -> None:
     """P3 覆蓋：C4 下鑽與維運圖能從真規則表端出來（network／c4-code 屬使用者點菜，不經路由器）。"""
     cases = [
