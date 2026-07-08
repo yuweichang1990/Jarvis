@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +22,8 @@ from pathlib import Path
 import pytest
 
 import seed_scan  # noqa: E402 — conftest.py 已把 scripts/ 加入 sys.path
+
+from mmdc_helpers import mmdc_available
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 共用常數
@@ -56,15 +57,6 @@ EXPECTED_JS_EDGES: set[tuple[str, str]] = {
 
 # rewrite.py 的節點 id 白名單（同一條規則，抄過來當合約測試）
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
-
-IS_WINDOWS = sys.platform == "win32"
-_LOCAL_MMDC = REPO_ROOT / "node_modules" / ".bin" / ("mmdc.cmd" if IS_WINDOWS else "mmdc")
-
-
-def _mmdc_available() -> bool:
-    """偵測 mmdc 是否可用（本地 node_modules 或 npx）。"""
-    return _LOCAL_MMDC.exists() or shutil.which("npx") is not None
-
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
     """以子行程執行 CLI（公開介面），回傳 bytes stdout 供位元比較。"""
@@ -289,7 +281,7 @@ def test_mermaid_reserved_filenames_get_safe_ids(tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝，無法真渲染")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝，無法真渲染")
 def test_mermaid_reserved_filenames_mmd_still_renders(tmp_path: Path) -> None:
     """保留字檔名的 repo，--format mmd 輸出仍要過 mmdlint（真渲染）。"""
     import mmdlint  # noqa: E402 — conftest.py 已把 scripts/ 加入 sys.path
@@ -356,7 +348,7 @@ def test_mmd_first_line_marks_guessed() -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝，無法真渲染")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝，無法真渲染")
 def test_mmd_output_passes_mmdlint(tmp_path: Path) -> None:
     """--format mmd 的輸出必須過 mmdlint（mmdc 真渲染）。"""
     import mmdlint  # noqa: E402 — conftest.py 已把 scripts/ 加入 sys.path

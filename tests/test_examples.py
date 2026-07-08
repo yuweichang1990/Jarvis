@@ -14,11 +14,11 @@
 from __future__ import annotations
 
 import json
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
+
+from mmdc_helpers import mmdc_available
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 常數
@@ -34,16 +34,6 @@ EXPECTED_MMD_NAMES = ["00-bridge.mmd", "er.mmd", "high-level-arch.mmd"]
 # 匯出的 PNG（給要貼簡報的人）與單檔大小上限
 EXPECTED_PNG_NAMES = ["00-bridge.png", "high-level-arch.png"]
 _PNG_MAX_BYTES = 300 * 1024
-
-
-def _mmdc_available() -> bool:
-    """偵測 mmdc 是否可用（本地 node_modules 或系統 npx）。"""
-    is_windows = sys.platform == "win32"
-    local_bin = "mmdc.cmd" if is_windows else "mmdc"
-    local_mmdc = REPO_ROOT / "node_modules" / ".bin" / local_bin
-    if local_mmdc.exists():
-        return True
-    return shutil.which("npx") is not None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -154,7 +144,7 @@ def test_exported_png_present_and_small(png_name: str) -> None:
 @pytest.mark.parametrize("mmd_name", EXPECTED_MMD_NAMES)
 def test_example_mmd_passes_mmdlint(mmd_name: str) -> None:
     """範例卷宗的每張 .mmd 必須通過 mmdlint 真渲染（mmdc）——不留壞圖給讀者。"""
-    if not _mmdc_available():
+    if not mmdc_available():
         pytest.skip("mmdc（mermaid-cli）未安裝；略過真渲染測試")
 
     from mmdlint import lint_mmd  # conftest.py 已把 scripts/ 加入 sys.path

@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -27,6 +26,8 @@ from rewrite import RewriteError, UnsupportedDiagramError, rewrite_mmd
 
 from lib.schema import SchemaValidationError
 
+from mmdc_helpers import mmdc_available
+
 # ──────────────────────────────────────────────────────────────────────────────
 # 共用常數與工具
 # ──────────────────────────────────────────────────────────────────────────────
@@ -37,13 +38,6 @@ INLINE_MMD = (FIXTURES / "flow-inline.mmd").read_text(encoding="utf-8")
 NON_FLOW_MMD = (FIXTURES / "non-flowchart.mmd").read_text(encoding="utf-8")
 
 REWRITE_PY = REPO_ROOT / "src" / "jarvis" / "scripts" / "rewrite.py"
-
-IS_WINDOWS = sys.platform == "win32"
-_LOCAL_MMDC = REPO_ROOT / "node_modules" / ".bin" / ("mmdc.cmd" if IS_WINDOWS else "mmdc")
-
-
-def _mmdc_available() -> bool:
-    return _LOCAL_MMDC.exists() or shutil.which("npx") is not None
 
 
 def _edge_count(mmd: str) -> int:
@@ -401,7 +395,7 @@ _LINT_CASES: dict[str, list[dict]] = {
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
 @pytest.mark.parametrize("name", sorted(_LINT_CASES))
 def test_outputs_pass_mmdlint(name: str, tmp_path: Path) -> None:
     import mmdlint  # 延後匯入，避免無 mmdc 環境時觸發
@@ -414,7 +408,7 @@ def test_outputs_pass_mmdlint(name: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
 def test_inline_group_output_passes_mmdlint(tmp_path: Path) -> None:
     import mmdlint
 
@@ -581,7 +575,7 @@ _SHAPE_LINT_CASES: dict[str, list[dict]] = {
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
 @pytest.mark.parametrize("name", sorted(_SHAPE_LINT_CASES))
 def test_shape_outputs_pass_mmdlint(name: str, tmp_path: Path) -> None:
     """形狀圖經四手勢改寫後，全部都要能被 Mermaid 真渲染（mmdlint 過）。"""
@@ -595,7 +589,7 @@ def test_shape_outputs_pass_mmdlint(name: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
 def test_shape_roundtrip_passes_mmdlint(tmp_path: Path) -> None:
     """純 round-trip（不套手勢）產出也要能渲染。"""
     import mmdlint
@@ -674,7 +668,7 @@ class TestBomToleranceCli:
         assert content == "# 白話導讀\n這是一段。"
 
     @pytest.mark.slow
-    @pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+    @pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
     def test_mmdlint_reads_bom_mmd(self, tmp_path: Path) -> None:
         """mmdlint 讀帶 BOM 的 .mmd：要剝 BOM 後照常渲染（不動輸入檔）。"""
         import mmdlint
@@ -1039,7 +1033,7 @@ class TestStyleCli:
 
 # 每個主題都要真的渲染一次（slow）——色票表是要交給使用者用的，不能只驗字串
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
 @pytest.mark.parametrize("theme", ["calm", "default", "mono", "warm"])
 def test_theme_outputs_pass_mmdlint(theme: str, tmp_path: Path) -> None:
     import mmdlint  # 延後匯入，避免無 mmdc 環境時觸發
@@ -1052,7 +1046,7 @@ def test_theme_outputs_pass_mmdlint(theme: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
+@pytest.mark.skipif(not mmdc_available(), reason="mmdc（mermaid-cli）未安裝")
 def test_style_combo_passes_mmdlint(tmp_path: Path) -> None:
     """主題＋方向＋間距三種 style 同批套用，產出也要真的畫得出來。"""
     import mmdlint

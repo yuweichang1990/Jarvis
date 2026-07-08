@@ -95,8 +95,29 @@ def test_router_request_flow_reachable_as_alternative() -> None:
     assert "request-flow" in [a["id"] for a in result["alternatives"]]
 
 
+def test_every_catalog_diagram_reachable_from_rules() -> None:
+    """不變式（一般化守護）：目錄裡每張圖都要能從某條規則端出來。
+
+    白話：request-flow 曾經「目錄有、規則端不出來」卻沒有測試會紅，
+    靠人工乾淨視角測試才抓到。這裡直接拿真規則表引用的全部圖 id
+    （primary ∪ alternatives）與真目錄全 id 取差集——唯一允許的例外是
+    network（使用者點菜、不經路由器）。之後加圖忘了接規則、或修規則
+    砍掉某張圖的最後一條路，這條會當場紅。
+    """
+    catalog = json.loads((DATA / "catalog.json").read_text(encoding="utf-8"))
+    rules = json.loads((DATA / "router-rules.json").read_text(encoding="utf-8"))
+    routable = {r["primary"] for r in rules} | {
+        alt for r in rules for alt in r.get("alternatives", [])
+    }
+    unreachable = {entry["id"] for entry in catalog} - routable
+    assert unreachable == {"network"}, (
+        "這些圖從任何規則都端不出來"
+        f"（若是刻意的點菜圖，請把例外加進本測試並說明理由）：{sorted(unreachable)}"
+    )
+
+
 def test_router_p3_drilldown_and_ops_reachability() -> None:
-    """P3 覆蓋：C4 下鑽與維運圖能從真規則表端出來（network／c4-code 屬使用者點菜，不經路由器）。"""
+    """P3 覆蓋：C4 下鑽與維運圖能從真規則表端出來（network 屬使用者點菜，不經路由器）。"""
     cases = [
         ({"phase": "arch_drilldown", "intentCategory": "structure"}, "c4-container"),
         ({"phase": "arch_drilldown", "intentCategory": "dependency"}, "c4-component"),

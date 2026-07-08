@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import sys
 import tempfile
 from pathlib import Path
 
 import pytest
+
+from mmdc_helpers import mmdc_available
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 常數
@@ -63,16 +63,6 @@ def _extract_mermaid_blocks(content: str) -> list[str]:
     """從 markdown 抽出所有 ```mermaid ... ``` 區塊的原始內容（不含反引號圍欄）。"""
     pattern = re.compile(r"```mermaid\n(.*?)```", re.DOTALL)
     return [m.group(1).strip() for m in pattern.finditer(content)]
-
-
-def _mmdc_available() -> bool:
-    """偵測 mmdc 是否可用（本地 node_modules 或系統 npx）。"""
-    is_windows = sys.platform == "win32"
-    local_bin = "mmdc.cmd" if is_windows else "mmdc"
-    local_mmdc = REPO_ROOT / "node_modules" / ".bin" / local_bin
-    if local_mmdc.exists():
-        return True
-    return shutil.which("npx") is not None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -182,7 +172,7 @@ def test_mermaid_blocks_pass_mmdlint(guide_id: str) -> None:
     story-map 無 mermaid 區塊時自動 skip（表格主呈現）；
     其餘五份至少必須各有一個 mermaid 區塊且全數通過。
     """
-    if not _mmdc_available():
+    if not mmdc_available():
         pytest.skip("mmdc（mermaid-cli）未安裝；略過真渲染測試")
 
     from mmdlint import lint_mmd  # conftest.py 已把 scripts/ 加入 sys.path

@@ -16,7 +16,6 @@ export_diagram.py 用 mmdc（mermaid-cli）把 .mmd 真渲染成 PNG／SVG。
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -25,30 +24,15 @@ import pytest
 # conftest.py 已把 src/jarvis/scripts 加入 sys.path
 import export_diagram
 
+from mmdc_helpers import needs_mmdc
+
 # ──────────────────────────────────────────────────────────────────────────────
-# 共用常數與環境偵測
+# 共用常數
 # ──────────────────────────────────────────────────────────────────────────────
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "tests" / "fixtures"
 GOOD_MMD = FIXTURES / "good-bridge.mmd"
 BAD_MMD = FIXTURES / "bad-syntax.mmd"
-
-IS_WINDOWS = sys.platform == "win32"
-_LOCAL_MMDC = REPO_ROOT / "node_modules" / ".bin" / ("mmdc.cmd" if IS_WINDOWS else "mmdc")
-
-
-def _mmdc_available() -> bool:
-    """偵測 mmdc 是否可用（本地 node_modules 或 npx）。"""
-    if _LOCAL_MMDC.exists():
-        return True
-    return shutil.which("npx") is not None
-
-
-# 真渲染測試共用的 skip 條件（只跳慢測試，快測試照跑）
-needs_mmdc = pytest.mark.skipif(
-    not _mmdc_available(),
-    reason="mmdc（mermaid-cli）未安裝。請在 repo 根目錄執行：npm install",
-)
 
 
 # ──────────────────────────────────────────────────────────────────────────────

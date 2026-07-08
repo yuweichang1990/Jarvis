@@ -8,28 +8,18 @@
 """
 from __future__ import annotations
 
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
+
+from mmdc_helpers import mmdc_available
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 環境偵測：找不到 mmdc → 整檔 skip
 # ──────────────────────────────────────────────────────────────────────────────
 REPO_ROOT = Path(__file__).resolve().parent.parent
-IS_WINDOWS = sys.platform == "win32"
-_LOCAL_MMDC = REPO_ROOT / "node_modules" / ".bin" / ("mmdc.cmd" if IS_WINDOWS else "mmdc")
 
-
-def _mmdc_available() -> bool:
-    """偵測 mmdc 是否可用（本地 node_modules 或 npx）。"""
-    if _LOCAL_MMDC.exists():
-        return True
-    return shutil.which("npx") is not None
-
-
-if not _mmdc_available():
+if not mmdc_available():
     pytest.skip(
         "mmdc（mermaid-cli）未安裝。"
         " 請在 repo 根目錄執行：npm install（需要 @mermaid-js/mermaid-cli ^11）",
