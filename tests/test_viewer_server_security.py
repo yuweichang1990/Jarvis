@@ -6,10 +6,15 @@
     檢視器伺服器雖然只綁本機（127.0.0.1），但你逛到的惡意網頁可以叫
     「你的瀏覽器」代發 POST 到 127.0.0.1 來改寫你的卷宗（drive-by）。
     瀏覽器發跨站請求時一定會帶 Origin 標頭，所以伺服器的規則是：
-      - Origin 存在但不同源 → 403（擋掉外部網頁代發）；
+      - Origin 存在但主機名不是本機 → 403（擋掉外部網頁代發）；
       - 無 Origin（curl 等非瀏覽器工具）→ 放行（既有用法不受影響）；
-      - 每個請求（含 GET）另驗 Host 標頭必須指向本機——擋掉
+      - 每個請求（含 GET）另驗 Host 標頭的主機名必須是本機——擋掉
         「用假網域名指到 127.0.0.1」的 DNS rebinding 繞法。
+    比對規則（詳見 spec/07 §7.4）：Host 只驗主機名（不分大小寫、不驗
+    埠號——擋 rebinding 只需要主機名，驗埠號反而誤殺 ssh 轉發埠、IDE
+    自動轉埠、預設埠 80 省略「:80」）；Origin 除了主機名是本機，埠號
+    還必須等於這次請求 Host 的埠號——Host 驗「送去哪」、Origin 驗「誰
+    發的」，少了埠號比對，本機別的埠上的網頁就能代發改寫。
 
 二、啟動體驗：
     CLI 啟動成功時 stdout 必印兩行——「檢視器已啟動：<URL>」與
@@ -18,139 +23,28 @@
 """
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
-import tempfile
 import threading
-import urllib.error
-import urllib.request
-from contextlib import contextmanager
-from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Iterator
 
 import pytest
 
 # conftest.py 已把 src/jarvis/scripts 加進 sys.path
 import viewer_server
+from viewer_helpers import get as _get
+from viewer_helpers import post_json as _post_json
+from viewer_helpers import repo_mermaid_available as _repo_mermaid_available
+from viewer_helpers import running_server
 
 _SERVER_SCRIPT = (
     Path(__file__).resolve().parents[1]
     / "src" / "jarvis" / "scripts" / "viewer_server.py"
 )
 
-# 一份語法正確的 bridge 圖，供 fixture 卷宗使用
-_BRIDGE_MMD = """flowchart LR
-  subgraph G["目標"]
-    g1["很少用到的工具不必每家都買一支"]
-  end
-  subgraph C["系統要能做到"]
-    c1["搜有沒有人有"]
-  end
-  g1 --> c1
-"""
-
-
-# ---------------------------------------------------------------------------
-# 共用 fixture 與工具（與 test_viewer_server.py 同款，為保持測試檔自足而複製）
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def dossier(tmp_path: Path) -> Path:
-    """建立一份最小卷宗：一張登記在案的 bridge 圖。"""
-    d = tmp_path / "demo"
-    (d / "diagrams").mkdir(parents=True)
-    (d / ".design").mkdir(parents=True)
-    (d / "diagrams" / "00-bridge.mmd").write_text(_BRIDGE_MMD, encoding="utf-8")
-    manifest = {
-        "diagrams/00-bridge.mmd": {
-            "catalogId": "bridge",
-            "name": "開場橋接圖",
-            "approxNote": "無原生橋接圖型別，以 4 欄 flowchart 近似",
-        }
-    }
-    (d / ".design" / "diagrams.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    return d
-
-
-def _repo_mermaid_available() -> bool:
-    """偵測「真的」瀏覽器版 mermaid 是否找得到（repo 有跑過 npm install）。
-
-    找不到就讓依賴真檔的測試 skip（而不是 fail）——乾淨環境（例如 CI）
-    不裝 node 也要能跑其餘測試。
-    """
-    try:
-        viewer_server.find_mermaid_js()
-        return True
-    except RuntimeError:
-        return False
-
-
-@contextmanager
-def running_server(dossier_path: Path) -> Iterator[str]:
-    """把伺服器起在隨機 port 的背景執行緒，yield base_url，結束時關閉。
-
-    注入一個極小的假 mermaid.min.js：跨站防護測試驗的是 HTTP 標頭行為，
-    不需要真的 mermaid，這樣沒跑過 npm install 的乾淨環境（例如 CI）也能跑。
-    """
-    with tempfile.TemporaryDirectory() as td:
-        fake_mermaid = Path(td) / "mermaid.min.js"
-        fake_mermaid.write_text(
-            "/* fake mermaid for unit tests */\nvar mermaid={};\n",
-            encoding="utf-8",
-        )
-        srv: ThreadingHTTPServer = viewer_server.build_server(
-            str(dossier_path), port=0, mermaid_path=fake_mermaid
-        )
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
-        t.start()
-        try:
-            port = srv.server_address[1]
-            yield f"http://127.0.0.1:{port}"
-        finally:
-            srv.shutdown()
-            srv.server_close()
-            t.join(timeout=5)
-
-
-def _get(url: str, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
-    """GET，回 (status, body)。4xx/5xx 不丟例外。
-
-    headers 可注入自訂標頭（例如假 Host，模擬 DNS rebinding 攻擊）。
-    """
-    req = urllib.request.Request(url, headers=headers or {})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status, resp.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
-
-
-def _post_json(
-    url: str, payload: dict, headers: dict[str, str] | None = None
-) -> tuple[int, dict]:
-    """POST JSON，回 (status, 解析後的 JSON body)。4xx/5xx 不丟例外。
-
-    headers 可注入自訂標頭（例如跨站 Origin／假 Host，模擬外部網頁攻擊）。
-    """
-    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=data, method="POST",
-        headers={"Content-Type": "application/json", **(headers or {})},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8")
-        try:
-            return exc.code, json.loads(raw)
-        except json.JSONDecodeError:
-            return exc.code, {"_raw": raw}
+# dossier fixture（一張登記在案的 bridge 圖 ＋ 一張孤兒圖）定義在 conftest.py，
+# 供本檔與 test_viewer_server.py 共用。本檔的斷言只驗跨站防護與啟動體驗，
+# 不依賴卷宗裡有沒有孤兒圖，故沿用共用版即可，不必自備精簡版。
 
 
 # ---------------------------------------------------------------------------
@@ -263,16 +157,92 @@ class TestCrossSiteProtection:
     def test_bad_host_get_403(self, dossier: Path) -> None:
         """GET 端點同樣驗 Host：假 Host → 403（讀也不給讀）。"""
         with running_server(dossier) as base:
-            status, _body = _get(
+            status, _body, _ct = _get(
                 base + "/api/diagrams", headers={"Host": "evil.example"}
+            )
+        assert status == 403
+
+    def test_bad_host_with_matching_port_still_403(self, dossier: Path) -> None:
+        """假網域名就算帶著正確埠號也照擋——rebinding 防護看的是主機名。"""
+        with running_server(dossier) as base:
+            port = base.rsplit(":", 1)[1]
+            status, _body, _ct = _get(
+                base + "/api/diagrams", headers={"Host": f"evil.example:{port}"}
             )
         assert status == 403
 
     def test_normal_get_passes(self, dossier: Path) -> None:
         """正常 GET（urllib 自帶正確 Host）→ 照常 200，防護不誤傷正常用法。"""
         with running_server(dossier) as base:
-            status, _body = _get(base + "/api/diagrams")
+            status, _body, _ct = _get(base + "/api/diagrams")
         assert status == 200
+
+    # ── 防護不誤殺的合法變體（回歸：埠號、大小寫、預設埠都不該被 403）────────
+
+    def test_forwarded_port_host_passes(self, dossier: Path) -> None:
+        """ssh -L／IDE 轉發埠：Host 帶「別的埠號」仍是本機 → 放行。"""
+        with running_server(dossier) as base:
+            status, _body, _ct = _get(
+                base + "/api/diagrams", headers={"Host": "localhost:9"}
+            )
+        assert status == 200
+
+    def test_host_without_port_passes(self, dossier: Path) -> None:
+        """預設埠（80）時瀏覽器會省略「:80」：Host 沒帶埠號 → 放行。"""
+        with running_server(dossier) as base:
+            status, _body, _ct = _get(
+                base + "/api/diagrams", headers={"Host": "127.0.0.1"}
+            )
+        assert status == 200
+
+    def test_host_case_insensitive(self, dossier: Path) -> None:
+        """HTTP 規定 host 名不分大小寫：LOCALHOST 也放行。"""
+        with running_server(dossier) as base:
+            port = base.rsplit(":", 1)[1]
+            status, _body, _ct = _get(
+                base + "/api/diagrams", headers={"Host": f"LOCALHOST:{port}"}
+            )
+        assert status == 200
+
+    def test_forwarded_port_origin_post_passes(
+        self, dossier: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """轉發埠開的頁面送整理 → 照常走管線。
+
+        模擬 ssh -L／IDE 轉埠：頁面開在轉發埠上，它發的請求 Host 與
+        Origin 天生帶同一個轉發埠（與伺服器實際綁定埠不同）——放行。
+        """
+        self._arm_pipeline(monkeypatch)
+        with running_server(dossier) as base:
+            status, body = _post_json(
+                base + "/api/format",
+                self._PAYLOAD,
+                headers={"Host": "localhost:9", "Origin": "http://localhost:9"},
+            )
+        assert status == 200
+        assert body.get("ok") is True
+
+    def test_other_local_port_origin_post_403_and_no_write(
+        self, dossier: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """本機「別的埠」上的網頁代發（Origin 埠號對不上請求入口）→ 403 且不落盤。
+
+        攻擊情境：埠 3000 的 dev server 頁面載到惡意 JS，對檢視器發
+        fetch——Host 是真目標（fetch 偽造不了）、Origin 主機名也是
+        localhost，唯一對不上的是埠號。少了埠號比對這裡就會被改寫。
+        """
+        self._arm_pipeline(monkeypatch)
+        target = dossier / "diagrams" / "00-bridge.mmd"
+        before = target.read_text(encoding="utf-8")
+        with running_server(dossier) as base:
+            status, body = _post_json(
+                base + "/api/format",
+                self._PAYLOAD,
+                headers={"Origin": "http://localhost:3000"},
+            )
+        assert status == 403
+        assert "error" in body
+        assert target.read_text(encoding="utf-8") == before, "本機他埠網頁不得動卷宗"
 
 
 # ---------------------------------------------------------------------------

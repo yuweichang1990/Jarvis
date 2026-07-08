@@ -18,11 +18,15 @@
   - 所有不可信文字（手寫／口述）先過清洗通道 sanitize 再交給改寫器。
   - 語法檢查沒過就絕不落盤（不寫半套）。
   - 手擺的位置不保存（整理的是意思不是位置，ADR-2）——這由前端重畫時清空墨水達成。
-  - 跨站防護：雖然只綁 127.0.0.1，別的網站的網頁仍可能叫你的瀏覽器
-    「幫它」對本機發請求（drive-by／DNS rebinding）。因此每個請求都驗
-    Host 標頭必須指向本機，POST 再驗 Origin 標頭必須同源；不合就回 403，
-    卷宗一個字都不會動。無 Origin 的請求（如 curl）照常放行——瀏覽器發
-    跨站請求時一定會帶 Origin，所以這樣就足以擋掉外部網頁。
+  - 跨站防護：雖然只綁 127.0.0.1，別的網頁仍可能叫你的瀏覽器「幫它」
+    對本機發請求（drive-by／DNS rebinding）。所有請求走統一入口
+    （parse_request）驗 Host 標頭的主機名必須是本機（不分大小寫、
+    不驗埠號——擋 rebinding 只需要主機名，驗埠號反而誤殺 ssh 轉發埠
+    與預設埠 80）；會寫檔的動詞（GET/HEAD 以外）再驗 Origin：主機名
+    必須是本機，且埠號必須等於這次請求 Host 的埠號——擋掉「本機別的
+    埠上的網頁」代發改寫（詳細規則與取捨見 spec/07 §7.4）。不合就回
+    403，卷宗一個字都不會動。無 Origin 的請求（如 curl）照常放行——
+    瀏覽器發跨站請求時一定會帶 Origin。
 
 CLI 用法：
     python src/jarvis/scripts/viewer_server.py --dossier <dir> [--port 8765]
@@ -241,6 +245,72 @@ def lint_text(mermaid_text: str) -> dict:
         return lint_mmd(str(p))
 
 
+# 跨站防護允許的本機主機名（比對前先去埠號、轉小寫）
+_LOCAL_HOSTNAMES = frozenset({"127.0.0.1", "localhost", "[::1]"})
+
+
+def is_local_host_header(value: str | None) -> bool:
+    """Host 標頭的「主機名」是不是本機（127.0.0.1／localhost／[::1]）。
+
+    白話：擋 DNS rebinding 只需要驗主機名——攻擊靠的是假網域名，不是
+    埠號；反過來說，驗埠號會誤殺正當用法（ssh 轉發埠、IDE 自動轉埠、
+    預設埠 80 時瀏覽器一律省略「:80」）。所以只取主機名比對：不分
+    大小寫（HTTP 規定 host 名不分大小寫）、埠號一律忽略。
+    沒有 Host 標頭 → False（fail-closed）。
+    """
+    if not value:
+        return False
+    host = value.strip().lower()
+    if host.startswith("["):  # IPv6 literal，如 [::1]:8765 —— 括號內才是主機名
+        host = host.split("]", 1)[0] + "]"
+    elif ":" in host:
+        host = host.rsplit(":", 1)[0]
+    return host in _LOCAL_HOSTNAMES
+
+
+def _netloc_port(netloc: str, default: int) -> int:
+    """從 netloc（可含埠號、可為 [::1]:8765 這種 IPv6 形式）取出埠號。
+
+    沒寫埠號 → 回 default；埠號寫壞（非數字）→ 回 -1，不會等於任何
+    合法埠（fail-closed）。
+    """
+    value = netloc.strip()
+    if value.startswith("["):
+        rest = value.split("]", 1)[1] if "]" in value else ""
+        port_str = rest[1:] if rest.startswith(":") else ""
+    else:
+        port_str = value.rsplit(":", 1)[1] if ":" in value else ""
+    if not port_str:
+        return default
+    try:
+        return int(port_str)
+    except ValueError:
+        return -1
+
+
+def is_local_origin(origin: str, request_host: str) -> bool:
+    """Origin 是不是「同一個本機入口」開的網頁發的（fail-closed）。
+
+    兩個條件都要成立：
+      ① Origin 的主機名是本機（127.0.0.1／localhost／[::1]，不分大小寫）；
+      ② Origin 的埠號 == 這次請求 Host 標頭的埠號（沒寫埠號就依慣例
+         補預設：Origin 依 scheme（http 80／https 443）、Host 補 80，
+         因為本服務只走 http）。
+    白話：光驗「主機名是本機」不夠——本機別的埠上的網頁（例如埠 3000
+    的 dev server 被塞了惡意 JS）發過來的 Origin 也是 localhost，但它
+    的埠號對不上這次請求的入口，就會被擋。而轉發埠情境（ssh -L、IDE
+    轉埠）裡頁面網址與它發的請求走同一個轉發埠，兩個埠號天生相同，
+    不會被誤殺。「null」等非 URL 值解析不出本機主機名，自然 False。
+    """
+    parsed = urlparse(origin)
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    if not is_local_host_header(parsed.netloc):
+        return False
+    origin_default = 80 if parsed.scheme == "http" else 443
+    return _netloc_port(parsed.netloc, origin_default) == _netloc_port(request_host, 80)
+
+
 # ---------------------------------------------------------------------------
 # HTTP 伺服器與處理器
 # ---------------------------------------------------------------------------
@@ -283,51 +353,66 @@ class _ViewerHandler(BaseHTTPRequestHandler):
 
     # ── 跨站防護（Host／Origin 檢查）────────────────────────────────────────
 
+    def parse_request(self) -> bool:
+        """統一入口：每個請求先過跨站防護，才會進到任何 do_* 方法。
+
+        放在 parse_request（http.server 每個請求必經的解析步驟）而不是
+        各 do_* 開頭，讓日後新增的動詞處理器天生被涵蓋，不靠「記得加
+        一行」。回 False → 標準庫直接結束這次請求（403 已在裡面送出）。
+        """
+        if not super().parse_request():
+            return False
+        # 唯讀動詞只驗 Host；其餘動詞（可能寫檔）連 Origin 一起驗
+        if self._reject_cross_site(check_origin=self.command not in {"GET", "HEAD"}):
+            self.close_connection = True
+            return False
+        return True
+
     def _reject_cross_site(self, *, check_origin: bool) -> bool:
         """跨站防護：擋掉「別的網站叫瀏覽器代發」的請求（fail-closed）。
 
         白話：這台伺服器只綁本機，但惡意網頁仍可能叫你的瀏覽器幫它對
-        127.0.0.1 發請求。兩道檢查：
-          ① Host 標頭必須是 127.0.0.1:<port> 或 localhost:<port>——擋
-             DNS rebinding（用假網域名指到 127.0.0.1 來繞過同源限制）。
-          ② （只在 check_origin=True 時）Origin 標頭存在時必須同源
-             （http://127.0.0.1:<port> 或 http://localhost:<port>）。
-             無 Origin（curl 等非瀏覽器工具）放行——瀏覽器發跨站請求
-             一定帶 Origin，所以這樣就足以擋掉外部網頁的 drive-by POST。
+        127.0.0.1 發請求。兩道檢查（規則與取捨見 spec/07 §7.4）：
+          ① Host 標頭的主機名必須是本機（127.0.0.1／localhost／[::1]，
+             不分大小寫、不驗埠號）——擋 DNS rebinding（用假網域名指到
+             127.0.0.1 繞同源限制）。
+          ② （只在 check_origin=True 時）Origin 標頭存在時，主機名必須
+             是本機、埠號必須等於這次請求 Host 的埠號——擋外部網站，也
+             擋「本機別的埠上的網頁」代發。無 Origin（curl 等非瀏覽器
+             工具）放行——瀏覽器發跨站請求一定帶 Origin。
 
-        回 True 表示已擋下（403 已送出），呼叫端應直接 return。
+        回 True 表示已擋下（403 已送出）。
         """
-        port = self.server.server_address[1]  # type: ignore[attr-defined]
-        host = self.headers.get("Host")
-        if host not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
-            self._send_json(
-                403,
-                {
-                    "error": "已拒絕這次請求：它不是從本機檢視器網址發出的"
-                    "（Host 標頭不是 127.0.0.1/localhost，可能是外部網頁假冒）。"
-                },
+        if not is_local_host_header(self.headers.get("Host")):
+            self._refuse(
+                "已拒絕這次請求：它不是從本機檢視器網址發出的"
+                "（Host 標頭的主機名不是 127.0.0.1/localhost，可能是外部網頁假冒）。"
             )
             return True
         if check_origin:
             origin = self.headers.get("Origin")
-            allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
-            if origin is not None and origin not in allowed:
-                self._send_json(
-                    403,
-                    {
-                        "error": "已拒絕這次請求：它來自別的網站"
-                        "（Origin 不同源）。為防止外部網頁改寫你的卷宗，"
-                        "只有檢視器自己的頁面能送出整理請求。"
-                    },
+            if origin is not None and not is_local_origin(
+                origin, self.headers.get("Host") or ""
+            ):
+                self._refuse(
+                    "已拒絕這次請求：它不是這個檢視器自己的頁面發出的"
+                    "（Origin 的主機名不是本機，或埠號與這次請求的入口不同）。"
+                    "為防止其他網頁改寫你的卷宗，"
+                    "只有從本機同一個入口開啟的檢視器頁面能送出整理請求。"
                 )
                 return True
         return False
 
+    def _refuse(self, message: str) -> None:
+        """回 403；對方已斷線就靜靜放掉（drive-by 探測常發完就斷，不洗版）。"""
+        try:
+            self._send_json(403, {"error": message})
+        except ConnectionError:
+            pass
+
     # ── GET ─────────────────────────────────────────────────────────────────
 
     def do_GET(self) -> None:  # noqa: N802 - http.server 介面命名
-        if self._reject_cross_site(check_origin=False):
-            return
         parsed = urlparse(self.path)
         route = parsed.path
 
@@ -344,7 +429,7 @@ class _ViewerHandler(BaseHTTPRequestHandler):
                 self._serve_static(route.lstrip("/"))
             else:
                 self._send_json(404, {"error": f"未知路徑：{route}"})
-        except BrokenPipeError:  # 客戶端提早關閉連線，不算錯
+        except ConnectionError:  # 客戶端提早關閉連線（Windows 常見 reset），不算錯
             pass
 
     def _serve_static(self, name: str) -> None:
@@ -431,9 +516,7 @@ class _ViewerHandler(BaseHTTPRequestHandler):
     # ── POST ────────────────────────────────────────────────────────────────
 
     def do_POST(self) -> None:  # noqa: N802 - http.server 介面命名
-        # 寫入端點：Host＋Origin 都要驗（郭老師發現的跨站改寫卷宗風險）
-        if self._reject_cross_site(check_origin=True):
-            return
+        # 跨站防護（Host＋Origin）已在統一入口 parse_request 做完才會走到這裡
         parsed = urlparse(self.path)
         if parsed.path != "/api/format":
             self._send_json(404, {"error": f"未知路徑：{parsed.path}"})
@@ -445,7 +528,7 @@ class _ViewerHandler(BaseHTTPRequestHandler):
             return
         try:
             self._handle_format(payload)
-        except BrokenPipeError:
+        except ConnectionError:  # 客戶端提早關閉連線（Windows 常見 reset），不算錯
             pass
 
     def _read_json_body(self) -> dict | None:
@@ -627,8 +710,12 @@ def _main(argv: list[str] | None = None) -> int:
     print(f"檢視器已啟動：{url}", flush=True)
     print("（關掉這個視窗＝關掉檢視器）", flush=True)
     if not args.no_open:
-        # 預設自動開瀏覽器；開不成不算錯（_open_browser 會印提示請人手動開）
-        threading.Timer(0.6, _open_browser, args=(url,)).start()
+        # 預設自動開瀏覽器；開不成不算錯（_open_browser 會印提示請人手動開）。
+        # daemon=True：啟動後馬上 Ctrl+C 時直接退出——不等計時器跑完，
+        # 也不會對著已關閉的伺服器把瀏覽器開到打不開的網址。
+        opener = threading.Timer(0.6, _open_browser, args=(url,))
+        opener.daemon = True
+        opener.start()
 
     try:
         server.serve_forever()
