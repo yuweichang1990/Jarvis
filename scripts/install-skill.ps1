@@ -44,6 +44,6 @@ if ($Global) {
 } else {
     Write-Host "  2. 目前只裝進本 repo；要在所有專案用，加 -Global 重跑（bash 版是 --global）。"
 }
-Write-Host "  3. 想在圖上手繪，一行啟動檢視器："
-Write-Host "     python $target\scripts\viewer_server.py --dossier <卷宗資料夾>"
+Write-Host "  3. 想在圖上手繪，一行啟動檢視器（路徑已加引號，含空白也能照抄）："
+Write-Host "     python `"$target\scripts\viewer_server.py`" --dossier <卷宗資料夾>"
 exit 0

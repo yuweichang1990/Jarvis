@@ -233,6 +233,10 @@ def _main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
 
+    # --help 的範例要「照抄就能跑」：路徑由本檔案的真實位置動態組出來——
+    # 佈署副本（.claude/skills/jarvis/）會印自己的路徑，不會教人跑不存在的檔。
+    self_path = Path(__file__).resolve()
+    schema_path = self_path.parent.parent / "schemas" / "session.schema.json"
     parser = argparse.ArgumentParser(
         description="決定性選圖路由器 CLI（C-03）：把訊號（現在談到哪、想談什麼）換成該畫哪張圖",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -243,9 +247,9 @@ def _main(argv: list[str] | None = None) -> int:
             '      "intentCategory": "unclear",\n'
             '      "axisMaturity": {"problemAndAudience": 0.1, "userFlow": 0.1, "businessValue": 0.1}}\n'
             "  ② 再執行：\n"
-            "     python src/jarvis/scripts/router.py --signal-file signal.json\n"
+            f'     python "{self_path}" --signal-file signal.json\n'
             "     （命中會印出主圖＋備案的 JSON；exit 0 命中、2 訊號不合法、3 無命中）\n"
-            "訊號欄位的完整定義（合法值清單）見 src/jarvis/schemas/session.schema.json"
+            f"訊號欄位的完整定義（合法值清單）見 {schema_path}"
         ),
     )
     sig_group = parser.add_mutually_exclusive_group(required=True)

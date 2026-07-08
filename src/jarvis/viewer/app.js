@@ -1367,7 +1367,7 @@
     const rc = $("restart-cmd");
     if (rc && rc.textContent.indexOf("__RESTART_CMD__") >= 0) {
       rc.textContent =
-        "python .claude/skills/jarvis/scripts/viewer_server.py --dossier <你的卷宗資料夾>";
+        'python "<jarvis 安裝目錄>/scripts/viewer_server.py" --dossier <你的卷宗資料夾>';
     }
   })();
 

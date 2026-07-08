@@ -34,12 +34,12 @@
    ```
    （macOS／Linux 用 `./scripts/install-skill.sh`，全域參數是 `--global`。）
 3. **開始聊**：打開 Claude Code，說一句——「**我想做一個⋯⋯**」（例：讓鄰居互借工具的 app）。它會覆述、每輪只問一個問題，聊幾句就自動畫出第一張圖。
-4. **看產出**：卷宗長在你的工作資料夾——`intent.md`（給人看的結論）、`diagrams/*.mmd`（圖的文字源，Claude Code 可直接預覽）、`README.md`（自動索引）。想帶走圖：`npm run export -- <圖路徑>` 匯出 PNG／SVG。
-5. **想動手畫**（選配）：
+4. **看產出**：卷宗長在你的工作資料夾——`intent.md`（給人看的結論）、`diagrams/*.mmd`（圖的文字源，Claude Code 可直接預覽）、`README.md`（自動索引）。想帶走圖：站在本 repo 根目錄跑 `npm run export -- <圖路徑>` 匯出 PNG／SVG。
+5. **想動手畫**（選配）：安裝腳本收尾會印出「一行啟動檢視器」的指令（帶著你機器上的實際安裝路徑），照抄執行即可，長這樣：
    ```
-   python .claude/skills/jarvis/scripts/viewer_server.py --dossier <卷宗資料夾>
+   python "<安裝目錄>/scripts/viewer_server.py" --dossier <卷宗資料夾>
    ```
-   瀏覽器會自動開啟——在圖上畫線、圈選、打字、換主題色，按「整理」變回乾淨標準圖（Ctrl+Z 復原、Ctrl+Y 重做；右上「？ 手勢說明」有手勢速查表）。
+   （`<安裝目錄>` 視安裝方式而定：本 repo 內安裝是 `.claude/skills/jarvis`，加 `-Global`／`--global` 時是 `~/.claude/skills/jarvis`。）瀏覽器會自動開啟——在圖上畫線、圈選、打字、換主題色，按「整理」變回乾淨標準圖（Ctrl+Z 復原、Ctrl+Y 重做；右上「？ 手勢說明」有手勢速查表）。
 
 ## 三、目錄導覽
 
@@ -56,7 +56,7 @@
 
 ## 四、目前狀態
 
-規格（arc42）與實作（P0–P5：白紙對談產圖 → 意圖圖組 → 架構共同設計 → 手繪／口述改圖 → 清洗與維運圖 → brown-field 種子 → MCP）已全數交付並通過各階段驗收；經兩輪多角色易用性測試迭代。測試套件與雙路徑瀏覽器 E2E 以 CI 守護（見 `.github/workflows/`）。技術棧：shell＋agent skill＋HTML/JS＋Python（見 `spec/02`）。
+規格（arc42）與實作（P0–P5：白紙對談產圖 → 意圖圖組 → 架構共同設計 → 手繪／口述改圖 → 清洗與維運圖 → brown-field 種子 → MCP）已全數交付並通過各階段驗收；經兩輪多角色易用性測試迭代。快測試套件由 CI 守護（見 `.github/workflows/`）；mmdc 真渲染慢測試與雙路徑瀏覽器 E2E 較重，在本機手動跑（指令見 `CONTRIBUTING.md`）。技術棧：shell＋agent skill＋HTML/JS＋Python（見 `spec/02`）。
 
 ## 五、歷史沿革（一句話版）
 

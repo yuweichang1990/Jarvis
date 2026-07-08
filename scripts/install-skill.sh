@@ -15,7 +15,10 @@ if [[ ! -f "$source_dir/SKILL.md" ]]; then
   exit 1
 fi
 
+# 「裝到哪」只判斷這一次，存進 is_global——收尾提示沿用同一個變數，不重複推導
+is_global=false
 if [[ "${1:-}" == "--global" ]]; then
+  is_global=true
   target="$HOME/.claude/skills/jarvis"
 else
   target="$repo_root/.claude/skills/jarvis"
@@ -33,10 +36,10 @@ echo "已佈署：$source_dir -> $target"
 echo ""
 echo "下一步："
 echo "  1. 在 Claude Code 對它說：『我想做一個⋯⋯』就開始。"
-if [[ "${1:-}" == "--global" ]]; then
+if [[ "$is_global" == true ]]; then
   echo "  2. 已裝到 ~/.claude/skills/jarvis，所有專案都能用。"
 else
   echo "  2. 目前只裝進本 repo；要在所有專案用，加 --global 重跑（PowerShell 版是 -Global）。"
 fi
-echo "  3. 想在圖上手繪，一行啟動檢視器："
-echo "     python $target/scripts/viewer_server.py --dossier <卷宗資料夾>"
+echo "  3. 想在圖上手繪，一行啟動檢視器（路徑已加引號，含空白也能照抄）："
+echo "     python \"$target/scripts/viewer_server.py\" --dossier <卷宗資料夾>"
