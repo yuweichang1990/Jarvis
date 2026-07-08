@@ -195,7 +195,7 @@ Condition {
 | `intent_clarify` ／ `who_or_pain` | `impact-map` | `use-case`, `journey` |
 | `capability_split` ／ `capability` | `story-map` | `capability-map` |
 | `arch_design` ／ `structure` | `high-level-arch` | `c4-container` |
-| `arch_design` ／ `interaction` | `sequence` | `data-flow` |
+| `arch_design` ／ `interaction` | `sequence` | `data-flow`, `request-flow` |
 | `arch_design` ／ `data` | `er` | `data-flow` |
 | `arch_design` ／ `lifecycle` | `state` | — |
 | `arch_design` ／ `dependency` | `dependency` | `component` |
