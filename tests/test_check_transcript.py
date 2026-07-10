@@ -8,7 +8,7 @@
 - R4 未知圖 id
 
 所有 catalog 相關測試一律用 tests/fixtures/checker/catalog-mini.json，
-不依賴 src/jarvis/data/catalog.json（平行開發隔離）。
+不依賴 assets/catalog.json（平行開發隔離）。
 """
 from __future__ import annotations
 

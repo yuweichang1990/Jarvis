@@ -24,8 +24,9 @@ from stage_guide import (
 )
 
 # 真實 stage-guides 目錄（測試一號：intent_open v1.json 是否完整）
+# T-04 起兩形態共用資產搬到 repo 根的 assets/
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_REAL_BASE_DIR = _REPO_ROOT / "src" / "jarvis" / "stage-guides"
+_REAL_BASE_DIR = _REPO_ROOT / "assets" / "stage-guides"
 
 # 本測試自己的 fixtures 目錄
 _FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "stage_guide"

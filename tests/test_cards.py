@@ -25,7 +25,7 @@ from dossier import DossierWriteError, write_dossier
 from lib.schema import SchemaValidationError, validate
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-SCHEMA_DIR = Path(__file__).resolve().parent.parent / "src" / "jarvis" / "schemas"
+SCHEMA_DIR = Path(__file__).resolve().parent.parent / "assets" / "schemas"
 
 
 # ---------------------------------------------------------------------------

@@ -30,7 +30,14 @@ mkdir -p "$(dirname "$target")"
 rsync -a --exclude "__pycache__" "$source_dir/" "$target/" 2>/dev/null \
   || { cp -r "$source_dir" "$target"; find "$target" -type d -name "__pycache__" -exec rm -rf {} +; }
 
-echo "已佈署：$source_dir -> $target"
+# T-04 起 catalog.json、router-rules.json、diagram-guides/、stage-guides/、
+# 四份 schema 搬到兩形態共用的 assets/（repo 根，不再放在 src/jarvis/ 下）。
+# 佈署副本（尤其 --global 裝到別的 repo／使用者家目錄）沒有 repo 可以共讀，
+# 所以把 assets/ 一併佈成 target 的手足目錄，維持佈署副本自包含可攜。
+rsync -a "$repo_root/assets/" "$target/assets/" 2>/dev/null \
+  || cp -r "$repo_root/assets" "$target/assets"
+
+echo "已佈署：$source_dir -> $target（含 assets/）"
 
 # 成功收尾：用白話告訴使用者下一步能做什麼
 echo ""

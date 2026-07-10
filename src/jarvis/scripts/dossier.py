@@ -35,14 +35,16 @@ from pathlib import Path
 from typing import Any
 
 from lib.schema import SchemaValidationError, validate
+from lib.asset_paths import find_assets_dir
 
 
 class DossierWriteError(Exception):
     """卷宗寫入被拒絕；訊息說明原因（路徑逃逸、approxNote 缺失、catalogId 不存在等）。"""
 
 
-# 預設 catalog 路徑：src/jarvis/data/catalog.json
-_DEFAULT_CATALOG = Path(__file__).resolve().parent.parent / "data" / "catalog.json"
+# 預設 catalog 路徑：assets/catalog.json（T-04 起兩形態共用資產搬到 assets/，
+# 相對層數隨執行位置而異，用 find_assets_dir 往上搜尋，不寫死層數）
+_DEFAULT_CATALOG = find_assets_dir(Path(__file__).resolve().parent) / "catalog.json"
 
 
 # ---------------------------------------------------------------------------
@@ -672,7 +674,7 @@ def _main(argv: list[str] | None = None) -> int:
     write_cmd = subparsers.add_parser("write", help="寫入卷宗")
     write_cmd.add_argument("--dossier", required=True, help="卷宗根目錄路徑")
     write_cmd.add_argument("--update", required=True, help="DossierUpdate JSON 檔路徑")
-    write_cmd.add_argument("--catalog", default=None, help="catalog.json 路徑（預設 src/jarvis/data/catalog.json）")
+    write_cmd.add_argument("--catalog", default=None, help="catalog.json 路徑（預設 assets/catalog.json）")
 
     args = parser.parse_args(argv)
 

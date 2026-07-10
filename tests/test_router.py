@@ -1,7 +1,7 @@
 """測試 C-03 決定性選圖路由器。
 
 使用 tests/fixtures/router/ 下的 mini catalog 與 rules fixture，
-不讀 src/jarvis/data/ 下的真實檔案（那是平行元件 C-02 的產出）。
+不讀 assets/ 下的真實檔案（那是平行元件 C-02 的產出）。
 
 測試涵蓋：
 - arch_design + data + axisMaturity 全 0.8 → er + [data-flow]

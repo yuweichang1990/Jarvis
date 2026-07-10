@@ -31,11 +31,14 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from lib.schema import SchemaValidationError, validate  # noqa: E402  (在 sys.path 操作之後)
+from lib.asset_paths import find_assets_dir  # noqa: E402
 
-# 預設資料路徑（router.py 住在 src/jarvis/scripts/，data/ 是同套件的 src/jarvis/data/）
-_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-_DEFAULT_RULES_PATH = _DATA_DIR / "router-rules.json"
-_DEFAULT_CATALOG_PATH = _DATA_DIR / "catalog.json"
+# 預設資料路徑：資料自 T-04 起搬到 assets/，兩形態共用、不再各留副本。
+# assets/ 的相對層數隨執行位置而異（monorepo 原始碼樹 vs. 佈署副本），
+# 用 find_assets_dir 往上搜尋，不寫死層數。
+_ASSETS_DIR = find_assets_dir(_SCRIPTS_DIR)
+_DEFAULT_RULES_PATH = _ASSETS_DIR / "router-rules.json"
+_DEFAULT_CATALOG_PATH = _ASSETS_DIR / "catalog.json"
 
 # 合法 Phase 列舉（與 session.schema.json 同步，避免在這裡重新載入 schema）
 _VALID_PHASES: frozenset[str] = frozenset(
@@ -259,13 +262,13 @@ def _main(argv: list[str] | None = None) -> int:
         "--rules",
         default=str(_DEFAULT_RULES_PATH),
         metavar="PATH",
-        help="規則表 JSON 路徑（預設 src/jarvis/data/router-rules.json）",
+        help="規則表 JSON 路徑（預設 assets/router-rules.json）",
     )
     parser.add_argument(
         "--catalog",
         default=str(_DEFAULT_CATALOG_PATH),
         metavar="PATH",
-        help="圖目錄 JSON 路徑（預設 src/jarvis/data/catalog.json）",
+        help="圖目錄 JSON 路徑（預設 assets/catalog.json）",
     )
     args = parser.parse_args(argv)
 

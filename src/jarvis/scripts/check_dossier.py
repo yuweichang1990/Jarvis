@@ -37,8 +37,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# 預設 catalog 路徑（src/jarvis/data/catalog.json）
-_DEFAULT_CATALOG = Path(__file__).resolve().parent.parent / "data" / "catalog.json"
+from lib.asset_paths import find_assets_dir  # scripts 目錄在 sys.path
+
+# 預設 catalog 路徑（assets/catalog.json，T-04 起兩形態共用資產搬到 assets/，
+# 相對層數隨執行位置而異，用 find_assets_dir 往上搜尋，不寫死層數）
+_DEFAULT_CATALOG = find_assets_dir(Path(__file__).resolve().parent) / "catalog.json"
 
 
 # ─────────────────────────────────────────────────────────────────────────────

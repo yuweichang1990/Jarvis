@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis:skeleton-draft",
+  "title": "SkeletonDraft",
+  "description": "AI 交出來的畫圖指令（04-data §3.5）：模型在起草輪經 emit_diagram 工具呼叫吐出這個形狀，驗證通過才允許上畫，驗不過 fail-closed 退文字表格（保底鏈權威句在 spec/09 的 ADR-12 條目）。入參二選一（以 format 判別）：format=mermaid 直接帶 Mermaid 原文，僅限五種原生圖型（flowchart、sequence、class、state、ER）的首版草稿；format=skeleton 帶結構化元素陣列，此時必填 approxNote（ADR-12：skeleton 直出即近似，這是出生紀錄，永久保留供追溯）。title 為必填欄位，是 FR-40「每張圖強制標題」在資料層的落點；用到非自明記號時 legend 必附最小圖例。",
+  "oneOf": [
+    { "$ref": "#/$defs/mermaidDraft" },
+    { "$ref": "#/$defs/skeletonElementsDraft" }
+  ],
+  "$defs": {
+    "legendItem": {
+      "type": "object",
+      "description": "例如虛線代表「規劃中」",
+      "required": ["symbol", "meaning"],
+      "additionalProperties": false,
+      "properties": {
+        "symbol": { "type": "string", "minLength": 1 },
+        "meaning": { "type": "string", "minLength": 1 }
+      }
+    },
+    "mermaidDraft": {
+      "type": "object",
+      "required": ["format", "source", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "format": { "const": "mermaid" },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Mermaid 原文，僅限五種原生圖型（flowchart、sequence、class、state、ER）的首版草稿；之後的更新一律走 skeleton 路徑"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "格式為圖型名加主題，例如「橋接圖：全家記帳 App」（FR-40）"
+        },
+        "legend": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/legendItem" },
+          "description": "用到非自明記號時必附最小圖例"
+        }
+      }
+    },
+    "skeletonElementsDraft": {
+      "type": "object",
+      "required": ["format", "elements", "title", "approxNote"],
+      "additionalProperties": false,
+      "properties": {
+        "format": { "const": "skeleton" },
+        "elements": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/skeletonElement" },
+          "description": "非原生五種圖型的 skeleton 直出元素，或跨輪更新既有圖的帶語意鍵元素"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "格式為圖型名加主題，例如「橋接圖：全家記帳 App」（FR-40）"
+        },
+        "legend": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/legendItem" },
+          "description": "用到非自明記號時必附最小圖例"
+        },
+        "approxNote": {
+          "type": "string",
+          "minLength": 1,
+          "description": "skeleton 直出必附的一句安靜出生紀錄（ADR-12：近似圖的追溯依據，畫布上的提示可被人移除，但這個欄位永久保留）"
+        }
+      }
+    },
+    "skeletonElement": {
+      "type": "object",
+      "required": ["semanticKey", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "semanticKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "語意鍵：catalogId 加節點名；草稿內互相指涉、讀回摘要時的節點身分、跨輪 upsert 比對，三處都靠它"
+        },
+        "type": { "enum": ["rectangle", "ellipse", "diamond", "arrow", "text", "frame"] },
+        "label": {
+          "type": "string",
+          "description": "元素文字（使用者原話優先）"
+        },
+        "start": {
+          "$ref": "#/$defs/semanticRef",
+          "description": "arrow 專用：起點指向哪個元素"
+        },
+        "end": {
+          "$ref": "#/$defs/semanticRef",
+          "description": "arrow 專用：終點指向哪個元素"
+        },
+        "frameKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "選填：歸屬哪個 frame（以該 frame 的 semanticKey 指涉）"
+        }
+      }
+    },
+    "semanticRef": {
+      "type": "object",
+      "required": ["semanticKey"],
+      "additionalProperties": false,
+      "properties": {
+        "semanticKey": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

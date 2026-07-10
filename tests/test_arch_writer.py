@@ -35,8 +35,8 @@ from mmdc_helpers import mmdc_available
 # ──────────────────────────────────────────────────────────────────────────────
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-GUIDES_DIR = REPO_ROOT / "src" / "jarvis" / "data" / "diagram-guides"
-CATALOG_PATH = REPO_ROOT / "src" / "jarvis" / "data" / "catalog.json"
+GUIDES_DIR = REPO_ROOT / "assets" / "diagram-guides"
+CATALOG_PATH = REPO_ROOT / "assets" / "catalog.json"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 CATALOG_MINI = FIXTURES / "dossier" / "catalog-mini.json"
 

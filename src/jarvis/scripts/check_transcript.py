@@ -22,8 +22,10 @@ from typing import Any
 # ─── 讓測試環境（conftest 已把 scripts/ 加入 sys.path）能直接匯入 ───
 try:
     from lib.schema import SchemaValidationError, validate
+    from lib.asset_paths import find_assets_dir
 except ImportError:  # 直接執行時腳本目錄在 sys.path，可用相對匯入
     from lib.schema import SchemaValidationError, validate  # type: ignore[no-redef]
+    from lib.asset_paths import find_assets_dir  # type: ignore[no-redef]
 
 
 # ══════════════════════════════════════════════════
@@ -298,7 +300,9 @@ def check_transcript(turns: list[dict], catalog: list[dict]) -> list[dict]:
 # ══════════════════════════════════════════════════
 
 _DEFAULT_CATALOG = (
-    Path(__file__).resolve().parent.parent / "data" / "catalog.json"
+    # assets/catalog.json（T-04 起兩形態共用資產搬到 assets/，相對層數隨
+    # 執行位置而異，用 find_assets_dir 往上搜尋，不寫死層數）
+    find_assets_dir(Path(__file__).resolve().parent) / "catalog.json"
 )
 
 

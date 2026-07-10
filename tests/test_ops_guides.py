@@ -26,8 +26,8 @@ from mmdc_helpers import mmdc_available
 # ──────────────────────────────────────────────────────────────────────────────
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-GUIDES_DIR = REPO_ROOT / "src" / "jarvis" / "data" / "diagram-guides"
-CATALOG_PATH = REPO_ROOT / "src" / "jarvis" / "data" / "catalog.json"
+GUIDES_DIR = REPO_ROOT / "assets" / "diagram-guides"
+CATALOG_PATH = REPO_ROOT / "assets" / "catalog.json"
 
 # C-18 負責的八張圖：C4 下鑽四張（arch_drilldown）＋維運四張（ops）
 GUIDE_IDS = [

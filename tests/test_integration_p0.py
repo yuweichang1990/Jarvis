@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "src" / "jarvis" / "scripts"
-DATA = REPO / "src" / "jarvis" / "data"
+DATA = REPO / "assets"
 FIXTURES = Path(__file__).parent / "fixtures"
 
 

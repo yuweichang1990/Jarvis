@@ -1,6 +1,6 @@
 """tests/test_dossier.py — C-05 卷宗寫入器 unit 測試。
 
-使用自有 tests/fixtures/dossier/catalog-mini.json；不讀 src/jarvis/data/ 真檔。
+使用自有 tests/fixtures/dossier/catalog-mini.json；不讀 assets/ 真檔。
 遵循 TDD：先紅、再綠、最後重構。
 """
 from __future__ import annotations

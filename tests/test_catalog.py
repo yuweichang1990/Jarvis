@@ -1,7 +1,8 @@
 """C-02 圖目錄資料測試（TDD，spec/08 §8.7）。
 
-這份測試讀真實的 src/jarvis/data/catalog.json，就是在驗 C-02 的資料正確性。
-conftest.py 已把 src/jarvis/scripts 加進 sys.path，所以可以直接 import lib.catalog。
+這份測試讀真實的 assets/catalog.json（T-04 起兩形態共用資產搬到 repo 根），
+就是在驗 C-02 的資料正確性。conftest.py 已把 src/jarvis/scripts 加進
+sys.path，所以可以直接 import lib.catalog。
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ NATIVE_TYPES = frozenset(
 NEVER_NATIVE_TYPES = frozenset(["mindmap", "table"])
 
 CATALOG_PATH = (
-    Path(__file__).resolve().parent.parent / "src" / "jarvis" / "data" / "catalog.json"
+    Path(__file__).resolve().parent.parent / "assets" / "catalog.json"
 )
 
 

@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis:scene-digest",
+  "title": "SceneDigest",
+  "description": "AI 看畫布用的摘要（04-data §3.4）：把 Excalidraw 場景裡上百個帶座標的元素，壓成只留結構與文字的摘要——節點有哪些、誰連著誰、誰屬於哪個群組，座標與樣式全部丟掉。每段元素文字（node.text）落地前必須先過 Sanitize 通道，命中注入樣式就在該節點的 flags 打上 injection_suspect（不變式 9，場上有旗標時本輪禁附畫布截圖）。元素數超過門檻（暫定 300）時 meta.truncated 為 true，內容退化為僅列 frame 與群組層級摘要。同一份場景必須決定性地產出同一份 digest（節點與連線依 id 排序），才能存進 session.json 當快照、也才能寫單元測試。",
+  "type": "object",
+  "required": ["nodes", "edges", "groups", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/edge" }
+    },
+    "groups": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/group" }
+    },
+    "meta": { "$ref": "#/$defs/meta" }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "required": ["id", "shape"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Excalidraw 元素 id；人畫的元素跨輪穩定，AI 重畫會換新 id（跨輪身分改看 semanticKey）"
+        },
+        "semanticKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "語意鍵（catalogId 加節點名），AI 產的元素必有"
+        },
+        "shape": {
+          "type": "string",
+          "minLength": 1,
+          "description": "元素形狀，如 rectangle、ellipse、diamond、text、frame 等（非封閉集，隨 Excalidraw 元素型別而定）"
+        },
+        "text": {
+          "type": "string",
+          "description": "元素文字；落地前已過 Sanitize 通道"
+        },
+        "flags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Sanitize 打的旗標，如 injection_suspect"
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "讀 startBinding 得出的起點元素 id"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "讀 endBinding 得出的終點元素 id"
+        },
+        "label": { "type": "string" }
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["id", "memberIds"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": {
+          "type": "string",
+          "description": "人或 AI 給的群組／frame 命名"
+        },
+        "memberIds": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "群組或 frame 內的成員元素 id"
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "required": ["elementCount", "truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "elementCount": { "type": "integer", "minimum": 0 },
+        "truncated": {
+          "type": "boolean",
+          "description": "元素數超過門檻時為 true，內容已退化為層級摘要（僅列 frame 與群組、各群節點數、帶文字的節點）"
+        }
+      }
+    }
+  }
+}

@@ -28,9 +28,12 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from lib.schema import SchemaValidationError, validate  # noqa: E402
+from lib.asset_paths import find_assets_dir  # noqa: E402
 
-# stage-guides 目錄：以腳本自身的位置（src/jarvis/scripts/）解算，向上一層再進 stage-guides
-_DEFAULT_BASE_DIR = _SCRIPTS_DIR.parent / "stage-guides"
+# stage-guides 目錄：自 T-04 起搬到 assets/stage-guides/（兩形態共用，
+# 不再各留副本）；assets/ 的相對層數隨執行位置而異（monorepo 原始碼樹
+# vs. 佈署副本），用 find_assets_dir 往上搜尋，不寫死層數。
+_DEFAULT_BASE_DIR = find_assets_dir(_SCRIPTS_DIR) / "stage-guides"
 
 # 兩個 half，搜尋時都掃
 _HALVES = ("intent", "architecture")
@@ -68,7 +71,7 @@ def load_stage_guide(
         例如 "v1"；None 時自動挑版號最大的。
     base_dir : str | Path | None
         stage-guides 的根目錄；None 時以腳本自身位置決定預設路徑
-        （src/jarvis/stage-guides/），勿依賴 cwd。
+        （assets/stage-guides/），勿依賴 cwd。
 
     回傳
     ----
