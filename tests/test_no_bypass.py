@@ -9,7 +9,7 @@
 1. src/jarvis/scripts/ 下所有「對外入口」模組——定義了 _main 的 CLI、
    繼承 BaseHTTPRequestHandler 的 HTTP 處理器——都必須被列入本檔的分類
    名單。未來有人新增入口卻沒分類 → 測試轉紅，逼他決定要不要接清洗。
-2. 已知會接收「使用者自由文字」的入口模組（rewrite.py、viewer_server.py）
+2. 已知會接收「使用者自由文字」的入口模組（viewer_server.py、mcp_server.py）
    必須 import sanitize，且原始碼裡真的有 sanitize(...) 呼叫。
 3. SKILL.md（主 agent 的操作手冊，本測試唯讀）在「貼入外部長文」（每輪
    流程第 1 步）與「口述改圖」所在章節都要有清洗指示。
@@ -20,7 +20,7 @@
 一段不可信文字都真的經過 sanitize()」——模組裡只要有一處 import＋呼叫
 就算過。換句話說，它擋得住「整個模組完全沒接」的粗漏，擋不住「模組接
 了、但某個新分支忘了呼叫」的細漏；細漏要靠各模組自己的行為測試
-（test_rewrite.py、test_viewer_server.py）與程式碼審查補上。
+（test_viewer_server.py、test_mcp_server.py）與程式碼審查補上。
 """
 from __future__ import annotations
 
@@ -40,9 +40,10 @@ _SKILL_MD = _REPO_ROOT / "src" / "jarvis" / "SKILL.md"
 # 會接收「使用者自由文字」的入口：必須 import sanitize＋實際呼叫 sanitize(...)
 FREE_TEXT_ENTRY_MODULES: frozenset[str] = frozenset(
     {
-        "rewrite.py",  # 手勢裡的 text／name 是使用者手寫／口述的自由文字
-        "viewer_server.py",  # POST /api/format 收前端傳來的手寫／口述文字
-        "mcp_server.py",  # C-20：continue_dialogue 收 userText、format_diagram 收手勢文字
+        # POST /api/format 收前端傳來的手寫／口述文字（手勢反寫本身於 T-31 隨
+        # rewrite.py 一併退役，但本端點仍在、仍會先過清洗通道才進落盤流程）
+        "viewer_server.py",
+        "mcp_server.py",  # C-20：continue_dialogue 收 userText
     }
 )
 
@@ -137,9 +138,9 @@ class TestEntryModuleInventory:
     """對外入口的盤點與分類：新入口沒表態就轉紅（fail-closed）。"""
 
     def test_scanner_finds_known_entries(self) -> None:
-        """掃描器本身有效：至少找得到 rewrite／viewer_server／sanitize 三個已知入口。"""
+        """掃描器本身有效：至少找得到 viewer_server／sanitize 兩個已知入口。"""
         found = set(_discover_entry_modules())
-        for expected in ("rewrite.py", "viewer_server.py", "sanitize.py"):
+        for expected in ("viewer_server.py", "sanitize.py"):
             assert expected in found, f"掃描器沒找到已知入口 {expected}（掃描器壞了？）"
 
     def test_every_entry_module_is_classified(self) -> None:

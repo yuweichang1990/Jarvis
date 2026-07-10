@@ -19,8 +19,23 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-_SCHEMA_DIR = Path(__file__).resolve().parents[2] / "schemas"
-_KNOWN_SCHEMAS = ("session", "catalog", "stage-guide", "anchored-gesture", "card")
+# 讓模組在「直接執行（python scripts/lib/schema.py）」與「被當套件匯入
+# （from lib.schema import ...，scripts/ 已在 sys.path）」兩種情境都能
+# 找到 lib.asset_paths（與 lib/catalog.py 對 lib.schema 的作法同一套）。
+try:
+    from lib.asset_paths import find_assets_dir
+except ImportError:
+    _scripts_dir = Path(__file__).resolve().parents[1]
+    if str(_scripts_dir) not in sys.path:
+        sys.path.insert(0, str(_scripts_dir))
+    from lib.asset_paths import find_assets_dir  # noqa: F811  # type: ignore[no-redef]
+
+# 兩形態共用資產搬遷後（T-04）：session／catalog／stage-guide／card 四份
+# schema 住進 assets/schemas/。assets/ 的位置隨執行位置而異（monorepo 原始碼樹
+# vs. scripts/install-skill.* 產生的佈署副本），用 find_assets_dir 往上搜尋，
+# 不寫死層數。anchored-gesture 隨反寫引擎於 T-31 退役移除，不再是合法 schema 名。
+_SCHEMA_DIR = find_assets_dir(Path(__file__).resolve().parent) / "schemas"
+_KNOWN_SCHEMAS = ("session", "catalog", "stage-guide", "card")
 _cache: dict[str, Draft202012Validator] = {}
 
 

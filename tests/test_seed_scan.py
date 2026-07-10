@@ -55,7 +55,7 @@ EXPECTED_JS_EDGES: set[tuple[str, str]] = {
     ("web_view", "web_helpers"),
 }
 
-# rewrite.py 的節點 id 白名單（同一條規則，抄過來當合約測試）
+# Mermaid 節點 id 白名單（同一條規則，抄過來當合約測試）
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
@@ -128,8 +128,8 @@ def test_orphan_in_nodes_but_no_edges(sample_result: dict) -> None:
     assert touching == [], f"孤兒檔不該有邊：{touching}"
 
 
-def test_node_ids_match_rewrite_whitelist(sample_result: dict) -> None:
-    """所有節點 id 都要符合 rewrite 的白名單（英數＋_.-，首字元英數或底線）。"""
+def test_node_ids_match_mermaid_whitelist(sample_result: dict) -> None:
+    """所有節點 id 都要符合 Mermaid 節點 id 白名單（英數＋_.-，首字元英數或底線）。"""
     for n in sample_result["nodes"]:
         assert _NODE_ID_RE.match(n["id"]), f"id 不合白名單：{n['id']!r}"
 

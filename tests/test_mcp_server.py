@@ -4,14 +4,14 @@
 一行一則 JSON-RPC），照 MCP 客戶端的方式跟它握手、列工具、呼叫工具，驗證：
 
   1. 握手（initialize）回應合乎 MCP 形狀；接受 initialized 通知（無回應）。
-  2. tools/list 恰好三個 tool，且每個 inputSchema 都能被 jsonschema 編譯。
-  3. format_diagram 走「清洗→改寫→lint→卷宗」同一條接力；歧義回問句不落盤。
-  4. propose_diagram 兩段式：ack 秒回（快層），圖檔由背景執行緒稍後落盤（慢層），
+  2. tools/list 恰好兩個 tool，且每個 inputSchema 都能被 jsonschema 編譯
+     （format_diagram 隨反寫引擎於 T-31 退役，見 spec/09 的 ADR-12 條目）。
+  3. propose_diagram 兩段式：ack 秒回（快層），圖檔由背景執行緒稍後落盤（慢層），
      以「圖檔 mtime 晚於收到 ack 的時刻」證明兩個時間戳分離（ADR-7）。
-  5. continue_dialogue 對注入句只打旗、回決定性支架（伺服器沒有 LLM），
+  4. continue_dialogue 對注入句只打旗、回決定性支架（伺服器沒有 LLM），
      不執行注入指令；三軸成熟度全過門檻才附 routerResult。
-  6. 協定錯誤：未知 tool／壞 JSON／未知 method 各回對應 JSON-RPC 錯誤。
-  7. EOF 後優雅收場：背景執行緒 join 完才退出（無殭屍執行緒）。
+  5. 協定錯誤：未知 tool／壞 JSON／未知 method 各回對應 JSON-RPC 錯誤。
+  6. EOF 後優雅收場：背景執行緒 join 完才退出（無殭屍執行緒）。
 
 TDD：先寫本檔（紅），再實作 src/jarvis/scripts/mcp_server.py（綠）。
 """
@@ -40,14 +40,12 @@ SERVER_SCRIPT = REPO_ROOT / "src" / "jarvis" / "scripts" / "mcp_server.py"
 # 逾時常數：首次啟動要載入 jsonschema 等模組，握手放寬；一般 RPC 較短
 _HANDSHAKE_TIMEOUT = 30.0
 _RPC_TIMEOUT = 15.0
-# format_diagram 走 mmdc 真渲染（headless 瀏覽器），放最寬
-_FORMAT_TIMEOUT = 120.0
 # 兩段式驗收：ack 必須在 2 秒內返回；背景生成最多等 15 秒
 _ACK_DEADLINE = 2.0
 _GENERATION_DEADLINE = 15.0
 
-# 三個 tool 的名字（規格卡拍板）
-_EXPECTED_TOOLS = {"propose_diagram", "continue_dialogue", "format_diagram"}
+# 兩個 tool 的名字（T-31 起 format_diagram 隨反寫引擎退役，只剩這兩個）
+_EXPECTED_TOOLS = {"propose_diagram", "continue_dialogue"}
 
 # 測試用最小 flowchart：兩個獨立節點，等 connect 手勢把它們連起來
 _FLOW_MMD = 'flowchart TD\n    App["應用程式"]\n    Match["配對服務"]\n'
@@ -238,12 +236,12 @@ def test_initialize_handshake() -> None:
         assert client.shutdown() == 0
 
 
-def test_tools_list_exactly_three_with_compilable_schemas(mcp: McpClient) -> None:
-    """tools/list 恰好三個 tool，每個 inputSchema 可被 jsonschema 編譯。"""
+def test_tools_list_exactly_two_with_compilable_schemas(mcp: McpClient) -> None:
+    """tools/list 恰好兩個 tool（T-31 起 format_diagram 已退役），每個 inputSchema 可被 jsonschema 編譯。"""
     resp = mcp.request("tools/list")
     tools = resp["result"]["tools"]
     assert {t["name"] for t in tools} == _EXPECTED_TOOLS
-    assert len(tools) == 3
+    assert len(tools) == 2
     for t in tools:
         assert t.get("description"), f"{t['name']} 缺 description"
         schema = t["inputSchema"]
@@ -275,22 +273,21 @@ def test_unknown_method_returns_method_not_found(mcp: McpClient) -> None:
     assert resp["error"]["code"] == -32601
 
 
-def test_invalid_arguments_yield_tool_error_with_field_path(
-    mcp: McpClient, tmp_path: Path
+def test_missing_required_top_level_argument_yields_tool_error_with_field_path(
+    mcp: McpClient,
 ) -> None:
-    """參數不合 inputSchema → isError:true 的 tool 結果，訊息含欄位路徑。"""
-    # format_diagram 缺必填 file
-    resp = mcp.call_tool("format_diagram", {"dossier": str(tmp_path), "gestures": []})
-    assert _is_tool_error(resp)
-    assert "file" in resp["result"]["content"][0]["text"]
+    """缺頂層必填參數 → isError:true 的 tool 結果，訊息含欄位路徑。
 
-    # gestures 型別錯（字串不是陣列）
-    resp = mcp.call_tool(
-        "format_diagram",
-        {"dossier": str(tmp_path), "file": "diagrams/x.mmd", "gestures": "oops"},
-    )
+    這條測的是 _call_tool 分派前統一執行的協定層淺驗證
+    （_first_schema_violation，對照 inputSchema 的 required／型別），
+    與下面 test_propose_invalid_signal_reports_schema_field 測的
+    propose_diagram 內部 session schema 深驗證是不同的程式路徑——退役前
+    這段淺驗證邏輯由已刪除的 format_diagram 測試覆蓋，本條補回覆蓋
+    （T-31 code review 第 1 條 MEDIUM）。
+    """
+    resp = mcp.call_tool("propose_diagram", {"signal": _JOURNEY_SIGNAL})  # 缺必填 dossier
     assert _is_tool_error(resp)
-    assert "gestures" in resp["result"]["content"][0]["text"]
+    assert "dossier" in resp["result"]["content"][0]["text"]
 
 
 def test_propose_invalid_signal_reports_schema_field(
@@ -335,79 +332,7 @@ def test_propose_bad_enum_values_rejected_with_field_path(
 
 
 # ---------------------------------------------------------------------------
-# 3. format_diagram：與檢視器 /api/format 同一條接力
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.slow
-def test_format_diagram_applies_connect_and_lints(
-    mcp: McpClient, tmp_path: Path
-) -> None:
-    """connect 手勢 → 檔案更新、含新邊，且 mmdlint（mmdc 真渲染）通過。"""
-    d = _make_dossier(tmp_path)
-    resp = mcp.call_tool(
-        "format_diagram",
-        {
-            "dossier": str(d),
-            "file": "diagrams/00-bridge.mmd",
-            "gestures": [
-                {"kind": "connect", "from": "App", "to": "Match", "confidence": 1.0}
-            ],
-        },
-        timeout=_FORMAT_TIMEOUT,
-    )
-    assert not _is_tool_error(resp), resp
-    payload = _tool_payload(resp)
-    assert payload["ok"] is True
-    assert "App --> Match" in payload["new_mmd"]
-
-    # 檔案已更新且與回傳一致
-    on_disk = (d / "diagrams" / "00-bridge.mmd").read_text(encoding="utf-8")
-    assert on_disk == payload["new_mmd"]
-    assert "App --> Match" in on_disk
-
-    # 更新後的檔案過 mmdlint（真渲染）
-    lint = lint_mmd(str(d / "diagrams" / "00-bridge.mmd"))
-    assert lint["ok"], lint["error"]
-
-
-def test_format_diagram_low_confidence_returns_question_no_write(
-    mcp: McpClient, tmp_path: Path
-) -> None:
-    """歧義先問：低信心手勢 → 原樣回一句確認問句，完全不落盤。"""
-    d = _make_dossier(tmp_path)
-    before = (d / "diagrams" / "00-bridge.mmd").read_text(encoding="utf-8")
-
-    resp = mcp.call_tool(
-        "format_diagram",
-        {
-            "dossier": str(d),
-            "file": "diagrams/00-bridge.mmd",
-            "gestures": [
-                {"kind": "connect", "from": "App", "to": "Match", "confidence": 0.3}
-            ],
-        },
-    )
-    assert not _is_tool_error(resp), resp
-    payload = _tool_payload(resp)
-    assert "question" in payload and payload["question"]
-
-    after = (d / "diagrams" / "00-bridge.mmd").read_text(encoding="utf-8")
-    assert after == before  # 未落盤
-
-
-def test_format_diagram_path_escape_rejected(mcp: McpClient, tmp_path: Path) -> None:
-    """file 想逃出卷宗目錄 → isError（O-1 卷宗邊界，fail-closed）。"""
-    d = _make_dossier(tmp_path)
-    resp = mcp.call_tool(
-        "format_diagram",
-        {"dossier": str(d), "file": "../outside.mmd", "gestures": []},
-    )
-    assert _is_tool_error(resp)
-
-
-# ---------------------------------------------------------------------------
-# 4. propose_diagram：兩段式串流（ADR-7）
+# 3. propose_diagram：兩段式串流（ADR-7）
 # ---------------------------------------------------------------------------
 
 
@@ -543,7 +468,7 @@ def test_concurrent_proposes_manifest_intact(mcp: McpClient, tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 5. continue_dialogue：決定性支架（伺服器沒有 LLM）
+# 4. continue_dialogue：決定性支架（伺服器沒有 LLM）
 # ---------------------------------------------------------------------------
 
 
@@ -622,7 +547,7 @@ def test_continue_dialogue_missing_session_is_tool_error(
 
 
 # ---------------------------------------------------------------------------
-# 6. EOF 優雅退出：背景執行緒 join 完才收場
+# 5. EOF 優雅退出：背景執行緒 join 完才收場
 # ---------------------------------------------------------------------------
 
 

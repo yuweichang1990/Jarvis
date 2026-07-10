@@ -7,7 +7,7 @@
 JSON 回應。標準輸出只走協定訊息，所有日誌一律走標準錯誤（stderr），這樣
 宿主讀到的每一行都保證是協定內容。
 
-它提供三個工具（tool），全部是既有決定性模組的「接線」，不重寫任何邏輯：
+它提供兩個工具（tool），全部是既有決定性模組的「接線」，不重寫任何邏輯：
 
   1. propose_diagram（主動提議＋兩段式串流，ADR-7）：
      快層——決定性路由器（router.route）選圖、讀妥該圖的 diagram-guides
@@ -24,16 +24,15 @@ JSON 回應。標準輸出只走協定訊息，所有日誌一律走標準錯誤
      決定性門檻（0.7，spec/08 §8.8）才附上的路由結果（routerResult）。
      問句本身由宿主 LLM 依支架生成，不在這裡。
 
-  3. format_diagram（整理塗鴉）：
-     與檢視器 /api/format 走同一條接力——清洗（sanitize）→ 改寫
-     （rewrite_mmd）→ 語法檢查（lint）→ 卷宗寫入（write_dossier）；
-     歧義（低信心手勢）原樣回一句確認問句、lint 沒過絕不落盤（fail-closed）。
+  （原第三個工具 format_diagram「整理塗鴉」已隨反寫引擎於 T-31 退役——
+   ADR-12 全形態一步到位：圖正本改場景 JSON，技能形態新產 .mmd 一律是
+   草稿與匯出物，不再提供手勢反寫整理，見 spec/09 的 ADR-12 條目。）
 
 協定行為（JSON-RPC 2.0，一行一則 JSON）：
   - initialize → 回顯客戶端 protocolVersion（沒給就用 "2024-11-05"）、
     capabilities: {tools: {}}、serverInfo {name: "jarvis", version: "0.1.0"}。
   - notifications/initialized → 通知，無回應。
-  - tools/list → 三個 tool，各附合法 JSON Schema inputSchema。
+  - tools/list → 兩個 tool，各附合法 JSON Schema inputSchema。
   - tools/call → 分派；未知 tool → JSON-RPC error（-32602）；
     參數不合 schema → isError:true 的 tool 結果（訊息含欄位路徑）。
   - 壞 JSON → -32700；未知 method → -32601；EOF → join 背景執行緒後優雅退出。
@@ -59,6 +58,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from lib.schema import SchemaValidationError, validate  # noqa: E402
+from lib.asset_paths import find_assets_dir  # noqa: E402
 from router import (  # noqa: E402
     NoRouteError,
     RouterRuleError,
@@ -68,16 +68,7 @@ from router import (  # noqa: E402
 )
 from sanitize import sanitize  # noqa: E402
 from stage_guide import StageGuideNotFoundError, load_stage_guide  # noqa: E402
-from rewrite import RewriteError, UnsupportedDiagramError, rewrite_mmd  # noqa: E402
 from dossier import DossierWriteError, write_dossier  # noqa: E402
-# 與檢視器 /api/format 共用同一批純函式（同一條接力，不重寫邏輯）
-from viewer_server import (  # noqa: E402
-    PathEscapeError,
-    _sanitize_gesture,
-    catalog_id_for,
-    lint_text,
-    safe_relpath,
-)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 常數
@@ -98,17 +89,17 @@ _HANDOFF_DELAY_SECONDS = 0.2
 _JOIN_TIMEOUT_SECONDS = 30.0
 
 # 卷宗寫入的全域鎖：write_dossier 對 .design/diagrams.json 與 README.md 是
-# 「先讀再寫」的非執行緒安全操作——並發 propose 的多條背景執行緒（或背景
-# 執行緒與主執行緒的 format_diagram）同時寫同一卷宗會把 manifest 寫壞
-# （實測會出現半截 JSON）。本伺服器內所有 write_dossier 呼叫一律先拿這把鎖，
-# 序列化落盤（單一全域鎖：簡單、正確；此規模不需要每卷宗一把鎖）。
+# 「先讀再寫」的非執行緒安全操作——並發 propose 的多條背景執行緒同時寫同一
+# 卷宗會把 manifest 寫壞（實測會出現半截 JSON）。本伺服器內所有 write_dossier
+# 呼叫一律先拿這把鎖，序列化落盤（單一全域鎖：簡單、正確；此規模不需要每卷宗一把鎖）。
 _DOSSIER_WRITE_LOCK = threading.Lock()
 
-# 資料路徑（與 router.py 同一套預設）
-_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-_RULES_PATH = _DATA_DIR / "router-rules.json"
-_CATALOG_PATH = _DATA_DIR / "catalog.json"
-_GUIDES_DIR = _DATA_DIR / "diagram-guides"
+# 資料路徑（與 router.py 同一套預設；T-04 起兩形態共用資產搬到 assets/，
+# 相對層數隨執行位置而異，用 find_assets_dir 往上搜尋，不寫死層數）
+_ASSETS_DIR = find_assets_dir(_SCRIPTS_DIR)
+_RULES_PATH = _ASSETS_DIR / "router-rules.json"
+_CATALOG_PATH = _ASSETS_DIR / "catalog.json"
+_GUIDES_DIR = _ASSETS_DIR / "diagram-guides"
 
 
 def _log(message: str) -> None:
@@ -117,7 +108,7 @@ def _log(message: str) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 三個 tool 的宣告（tools/list 直接回這張表；tools/call 依同一張表驗參數）
+# 兩個 tool 的宣告（tools/list 直接回這張表；tools/call 依同一張表驗參數）
 # ─────────────────────────────────────────────────────────────────────────────
 
 _TOOLS: dict[str, dict] = {
@@ -165,39 +156,6 @@ _TOOLS: dict[str, dict] = {
                 "userText": {
                     "type": "string",
                     "description": "使用者這一輪說的話（不可信文字，先過清洗通道）",
-                },
-            },
-        },
-    },
-    "format_diagram": {
-        "description": (
-            "把帶錨點手勢（連線／寫字／圈選／劃掉）確定性地套到卷宗內的圖上，"
-            "與檢視器 /api/format 同一條接力：清洗→改寫→語法檢查→卷宗寫入；"
-            "低信心手勢原樣回一句確認問句、語法檢查沒過絕不落盤。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "required": ["dossier", "file", "gestures"],
-            "additionalProperties": False,
-            "properties": {
-                "dossier": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "卷宗根目錄路徑",
-                },
-                "file": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "卷宗內的圖檔相對路徑（如 diagrams/00-bridge.mmd）",
-                },
-                "gestures": {
-                    "type": "array",
-                    "items": {"type": "object"},
-                    "description": "AnchoredGesture 清單（逐個過 schema 驗證）",
-                },
-                "text": {
-                    "type": "string",
-                    "description": "選填：口述／覆蓋層文字（不可信文字，先過清洗通道）",
                 },
             },
         },
@@ -295,7 +253,7 @@ def _tool_error(message: str) -> dict:
 
 
 def _load_skeleton(catalog_id: str) -> str:
-    """讀 data/diagram-guides/<id>.md，抽出第一個 ```mermaid 圍欄程式碼區塊。
+    """讀 assets/diagram-guides/<id>.md，抽出第一個 ```mermaid 圍欄程式碼區塊。
 
     找不到指南檔或指南裡沒有 mermaid 區塊 → raise RuntimeError（fail-closed，
     由快層轉成誠實的 tool 錯誤，絕不先 ack 再讓背景默默失敗）。
@@ -448,7 +406,6 @@ class McpServer:
         handlers: dict[str, Callable[[dict], dict]] = {
             "propose_diagram": self._tool_propose_diagram,
             "continue_dialogue": self._tool_continue_dialogue,
-            "format_diagram": self._tool_format_diagram,
         }
         try:
             return handlers[name](arguments)
@@ -597,74 +554,6 @@ class McpServer:
                 _log(f"continue_dialogue 選圖未附：{exc}")
 
         return _tool_text(payload)
-
-    # ── tool 3：format_diagram（與 /api/format 同一條接力）─────────────────
-
-    def _tool_format_diagram(self, arguments: dict) -> dict:
-        """清洗 → 改寫（rewrite）→ 語法檢查（lint）→ 卷宗寫入（dossier）。
-
-        與檢視器 POST /api/format 完全同一條接力（重用同一批函式）：
-        歧義（低信心）回一句確認問句、lint 沒過絕不落盤（fail-closed）。
-        """
-        dossier_abs = Path(arguments["dossier"]).resolve()
-        if not dossier_abs.is_dir():
-            return _tool_error(f"卷宗目錄不存在：{dossier_abs}")
-
-        # ① 檔案路徑鎖在卷宗內（O-1 卷宗邊界）
-        try:
-            rel = safe_relpath(dossier_abs, arguments["file"])
-        except PathEscapeError as exc:
-            return _tool_error(str(exc))
-        target = dossier_abs / rel
-        if not target.is_file():
-            return _tool_error(f"找不到圖：{rel}")
-
-        # ② 不可信文字先過清洗通道（不變式 15）：頂層 text ＋ 手勢的 text/name
-        raw_text = arguments.get("text")
-        clean_text = sanitize(raw_text)["text"] if isinstance(raw_text, str) else None
-        clean_gestures = [_sanitize_gesture(g) for g in arguments["gestures"]]
-
-        current_mmd = target.read_text(encoding="utf-8")
-
-        # ③ 改寫器（確定性；手勢逐個過 anchored-gesture schema）
-        try:
-            result = rewrite_mmd(current_mmd, clean_gestures, clean_text)
-        except (SchemaValidationError, UnsupportedDiagramError, RewriteError) as exc:
-            return _tool_error(f"改寫失敗：{exc}")
-
-        # ④ 歧義先問：原樣回一句確認問句（不落盤、不是錯誤）
-        if "question" in result:
-            return _tool_text({"question": result["question"]})
-
-        new_mmd = result.get("new_mmd")
-        if not isinstance(new_mmd, str) or not new_mmd:
-            return _tool_error("改寫器未提供有效的 new_mmd")
-
-        # ⑤ 語法檢查（mmdc 真渲染）：沒過就不落盤（fail-closed）
-        try:
-            lint = lint_text(new_mmd)
-        except RuntimeError as exc:  # 環境缺 mmdc
-            return _tool_error(f"語法檢查環境不可用：{exc}")
-        if not lint.get("ok"):
-            return _tool_error(f"語法檢查未過：{lint.get('error')}")
-
-        # ⑥ 落盤：catalogId 從卷宗清單查（查無 → fail-closed）
-        catalog_id = catalog_id_for(dossier_abs, rel)
-        if catalog_id is None:
-            return _tool_error(
-                f"無法判定 {rel} 的 catalogId（.design/diagrams.json 未登記）"
-            )
-        try:
-            # 與背景生成共用同一把卷宗寫入鎖：write_dossier 非執行緒安全
-            with _DOSSIER_WRITE_LOCK:
-                write_dossier(
-                    str(dossier_abs),
-                    {"diagrams": [{"catalogId": catalog_id, "file": rel, "mermaid": new_mmd}]},
-                )
-        except (DossierWriteError, SchemaValidationError, OSError) as exc:
-            return _tool_error(f"卷宗寫入失敗：{exc}")
-
-        return _tool_text({"ok": True, "new_mmd": new_mmd})
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -119,22 +119,6 @@ def test_stage_guide_missing_fallback_rejected() -> None:
         validate(guide, "stage-guide")
 
 
-# ---------- anchored-gesture ----------
-
-def test_connect_gesture_requires_endpoints() -> None:
-    validate({"kind": "connect", "from": "app", "to": "cache", "confidence": 0.9},
-             "anchored-gesture")
-    with pytest.raises(SchemaValidationError):
-        validate({"kind": "connect", "from": "app", "confidence": 0.9}, "anchored-gesture")
-
-
-def test_group_gesture_requires_members() -> None:
-    validate({"kind": "group", "members": ["user", "review"], "name": "信任模組",
-              "confidence": 0.8}, "anchored-gesture")
-    with pytest.raises(SchemaValidationError):
-        validate({"kind": "group", "name": "信任模組", "confidence": 0.8}, "anchored-gesture")
-
-
 # ---------- 驗證器本身 ----------
 
 def test_unknown_schema_name_fail_closed() -> None:
@@ -142,18 +126,7 @@ def test_unknown_schema_name_fail_closed() -> None:
         validate({}, "nonexistent")
 
 
-# ---------- 2026-07-04 裁決 B／C 的 schema 擴充 ----------
-
-def test_style_gesture_requires_property_and_value() -> None:
-    validate({"kind": "style", "property": "theme", "value": "calm",
-              "confidence": 1.0}, "anchored-gesture")
-    with pytest.raises(SchemaValidationError):
-        validate({"kind": "style", "property": "theme", "confidence": 1.0},
-                 "anchored-gesture")
-    with pytest.raises(SchemaValidationError):
-        validate({"kind": "style", "property": "fontComicSans", "value": "x",
-                  "confidence": 1.0}, "anchored-gesture")
-
+# ---------- 2026-07-04 裁決 B（style 手勢隨反寫引擎於 T-31 退役，僅存 session 擴充）----------
 
 def test_session_accepts_challenge_consent() -> None:
     obj = _load("session-valid.json")

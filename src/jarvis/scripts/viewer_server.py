@@ -2,9 +2,16 @@
 
 白話導讀
 --------
-這支程式在你自己的電腦上開一個小網站，把卷宗裡的 Mermaid 圖畫給你看，
-讓你可以在圖上「亂畫」（連線／寫字／圈選／劃掉），按「整理」後把塗鴉
-變回一張乾淨的圖。它只做「搬運與接力」這件事，不自己判斷你想改什麼：
+這支程式在你自己的電腦上開一個小網站，把卷宗裡的 Mermaid 圖畫給你看。
+
+**2026-07-10 拍板（ADR-12，全形態一步到位）**：手勢反寫引擎（原 `rewrite.py`，
+C-16）已隨反寫引擎一起退役——技能形態新產出的 `.mmd` 一律是草稿與匯出物，
+不再享有正本地位，也不再提供「畫布上亂畫、按整理套用手勢」這條路（見
+spec/09 的 ADR-12 條目、`src/jarvis/SKILL.md` 的「圖互動」章）。本模組現在
+只保留讀圖功能（GET /api/diagrams、/api/diagram、靜態頁面）；`POST
+/api/format` 端點仍在（避免前端與既有測試整段跟著炸），但呼叫進去只會
+拿到「此功能已退役」的錯誤，不再嘗試改寫或落盤。舊版管線示意圖（僅供
+追溯，已非現況）：
 
     前端把塗鴉變成「帶錨點手勢清單」（幾何算，不靠 AI）
       → POST /api/format
@@ -13,11 +20,8 @@
       → 新的圖先過語法檢查（lint），過了才經卷宗寫入器落盤
       → 回前端重畫、清空塗鴉
 
-安全與誠實（對應不變式 13/14/15、ADR-2）：
-  - 讀圖、寫圖的路徑一律鎖在卷宗目錄內；想讀卷宗外的檔一律 400（fail-closed）。
-  - 所有不可信文字（手寫／口述）先過清洗通道 sanitize 再交給改寫器。
-  - 語法檢查沒過就絕不落盤（不寫半套）。
-  - 手擺的位置不保存（整理的是意思不是位置，ADR-2）——這由前端重畫時清空墨水達成。
+安全與誠實（對應不變式 9/15）：
+  - 讀圖的路徑一律鎖在卷宗目錄內；想讀卷宗外的檔一律 400（fail-closed）。
   - 跨站防護：雖然只綁 127.0.0.1，別的網頁仍可能叫你的瀏覽器「幫它」
     對本機發請求（drive-by／DNS rebinding）。所有請求走統一入口
     （parse_request）驗 Host 標頭的主機名必須是本機（不分大小寫、
@@ -52,20 +56,20 @@ from mmdlint import lint_mmd
 from dossier import write_dossier
 from sanitize import sanitize
 
-# ── C-16 改寫器（平行開發中）：能匯入就用真的，否則放一個會清楚報錯的替身。──────
-#    以「模組層全域名稱」持有，測試可用 monkeypatch 注入固定值驗管線。
-try:  # pragma: no cover - 依 C-16 是否就緒而定
-    from rewrite import rewrite_mmd  # type: ignore
-except Exception:  # noqa: BLE001 - 任何匯入失敗都退回替身，保持本模組可載入
-
-    def rewrite_mmd(  # type: ignore[misc]
-        current_mmd: str, gestures: list, clean_text: str | None = None
-    ) -> dict:
-        """C-16 尚未就緒時的替身：被呼叫即清楚報錯（不假裝正常，fail-closed）。"""
-        raise RuntimeError(
-            "改寫器 rewrite.rewrite_mmd（C-16）尚未就緒；"
-            "請先完成 C-16，或在測試中以 monkeypatch 注入。"
-        )
+# ── C-16 改寫器：已隨反寫引擎於 T-31 退役（ADR-12），rewrite.py 不再存在。──────
+#    保留這個模組層全域名稱只為了兩件事：(1) 讓 /api/format 端點呼叫時有
+#    東西可呼叫、能回一句誠實的退役訊息而不是 NameError；(2) 既有測試仍以
+#    monkeypatch 注入固定值來驗證 _handle_format 管線本身（見
+#    tests/test_viewer_server.py），不需要真的改寫器就能測完那條管線。
+def rewrite_mmd(  # type: ignore[misc]
+    current_mmd: str, gestures: list, clean_text: str | None = None
+) -> dict:
+    """手勢反寫引擎已退役的替身：被呼叫即清楚報錯（不假裝正常，fail-closed）。"""
+    raise RuntimeError(
+        "手勢反寫功能已隨反寫引擎退役（2026-07-10 拍板 ADR-12）；"
+        "圖的正本已改為場景 JSON，技能形態不再提供手勢反寫整理，"
+        "請直接用講的跟 jarvis 說要怎麼改圖。"
+    )
 
 
 # 前端靜態檔目錄：src/jarvis/viewer/

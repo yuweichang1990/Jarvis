@@ -18,7 +18,7 @@
   - 唯讀（約束 O-1）：絕不寫入目標 repo，結果只走 stdout。
 
 節點 id 規則：相對路徑去副檔名、路徑分隔轉底線，
-不合白名單（英數＋ _ . -）的字元一律轉底線——與 rewrite 的節點 id 白名單相容。
+不合白名單（英數＋ _ . -）的字元一律轉底線——與 Mermaid 節點 id 語法相容。
 另外 id 第一段撞 mermaid 保留字（end、graph……）就補一個底線，
 否則 --format mmd 的輸出會渲染不過（檔名叫 end.py 的 repo 真的存在）。
 
@@ -66,7 +66,7 @@ _PY_EXTS = frozenset({".py"})
 # tuple 保持嘗試順序固定（決定性）：解析 './x' 這種無副檔名匯入時逐一補副檔名試
 _JS_EXTS: tuple[str, ...] = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
 
-# 與 rewrite.py 的節點 id 白名單同一條規則：僅允許英數、_、.、-
+# Mermaid 節點 id 白名單：僅允許英數、_、.、-
 _ID_BAD_CHAR_RE = re.compile(r"[^A-Za-z0-9_.-]")
 _ID_HEAD_OK_RE = re.compile(r"^[A-Za-z0-9_]")
 
