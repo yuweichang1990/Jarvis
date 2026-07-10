@@ -4,7 +4,7 @@
 
 這份文件是模組與模組之間的**合約**：每個零件對外承諾「你給我什麼、我還你什麼、壞掉時我怎麼辦」。任何新的開發 session 只要照這裡的函式簽名寫，各模組就能互相接上，不必回頭翻對話紀錄。實作時型別以本檔為準；正式回寫規格（spec/）時再定案為公開合約。
 
-本檔的依據來源（引用時給連結，內容不重抄）：架構與模組分工見 [../design-2026-07-10/03-architecture.md](../design-2026-07-10/03-architecture.md)（容器圖與模組職責）；功能需求編號 FR-1 到 FR-33 見 [../design-2026-07-10/01-product.md](../design-2026-07-10/01-product.md)，FR-34 到 FR-43 見 [../design-2026-07-10/04-gap-rulings-addendum.md](../design-2026-07-10/04-gap-rulings-addendum.md)；保底鏈的權威句在 [../design-2026-07-10/adr-drafts/adr-scene-json-truth.md](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)（ADR-12 草稿）。既有 Python 純函式（router.py、challenge_gate.py、sanitize.py、stage_guide.py）是 TS 版的行為規格，本檔的簽名逐一對照原始碼寫成，不是重新設計。
+本檔的依據來源（引用時給連結，內容不重抄）：架構與模組分工見 [../design-2026-07-10/03-architecture.md](../design-2026-07-10/03-architecture.md)（容器圖與模組職責）；功能需求編號 FR-1 到 FR-33 見 [../design-2026-07-10/01-product.md](../design-2026-07-10/01-product.md)，FR-34 到 FR-43 見 [../design-2026-07-10/04-gap-rulings-addendum.md](../design-2026-07-10/04-gap-rulings-addendum.md)；保底鏈的權威句在 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）。既有 Python 純函式（router.py、challenge_gate.py、sanitize.py、stage_guide.py）是 TS 版的行為規格，本檔的簽名逐一對照原始碼寫成，不是重新設計。
 
 閱讀方式：第 2 節是所有模組共用的資料型別；第 3、4 節逐模組給出完整 TypeScript 介面，每個函式都寫清楚前置條件、後置條件與錯誤行為；第 5 節是模型看得到的兩個工具（tool）的 JSON Schema 與掛載規則；第 6 節是系統提示（system prompt）的組裝配方；第 7 節把所有失敗情況與對應的唯一保底行為整理成一張總表。
 
@@ -251,7 +251,7 @@ function diffScene(prev: SceneDigest, curr: SceneDigest): SceneDelta;
 function exportScene(fmt: "svg" | "png"): Promise<Blob>;
 ```
 
-**語意鍵與 frame 標記**：語意鍵的格式是「catalogId 加節點名」（例如 `bridge/拍發票自動記帳`），skeleton 直出路徑要求 AI 在每個元素帶語意鍵（第 5 節 schema 強制），Mermaid 轉入路徑由本層在轉入當下補上；本層把語意鍵寫進元素的 `customData`，用途有三：草稿內元素互相指涉、讀回摘要時給模型穩定的節點身分、跨輪 upsert 的比對鍵。同一張圖的 AI 元素一律掛同一個 frame 標記（本層以語意鍵的 catalogId 前綴識別「這張圖」）。跨輪 upsert 的比對規則：更新草稿與場上 AI 元素以語意鍵配對，同鍵元素就地改內容、不動位置與尺寸；更新草稿中不再出現的鍵，其對應 AI 元素移除；人畫的元素與人拉到 AI 框上的連線一律不碰。Mermaid 僅用於一張圖的第一版草稿，之後的更新一律走帶語意鍵的 skeleton 路徑（機制分兩軌的權威定義在 [ADR-12 草稿的「場景套用機制分兩軌」補充拍板段](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）。前置條件：`applySkeleton` 只接受已過 `validate(x, "skeleton-draft")` 的輸入。後置條件：`readScene` 與 `diffScene` 是純轉換，不改場景。錯誤行為：轉換或套用丟例外時不寫壞場景、不留半張圖，引擎照保底鏈退文字表格。
+**語意鍵與 frame 標記**：語意鍵的格式是「catalogId 加節點名」（例如 `bridge/拍發票自動記帳`），skeleton 直出路徑要求 AI 在每個元素帶語意鍵（第 5 節 schema 強制），Mermaid 轉入路徑由本層在轉入當下補上；本層把語意鍵寫進元素的 `customData`，用途有三：草稿內元素互相指涉、讀回摘要時給模型穩定的節點身分、跨輪 upsert 的比對鍵。同一張圖的 AI 元素一律掛同一個 frame 標記（本層以語意鍵的 catalogId 前綴識別「這張圖」）。跨輪 upsert 的比對規則：更新草稿與場上 AI 元素以語意鍵配對，同鍵元素就地改內容、不動位置與尺寸；更新草稿中不再出現的鍵，其對應 AI 元素移除；人畫的元素與人拉到 AI 框上的連線一律不碰。Mermaid 僅用於一張圖的第一版草稿，之後的更新一律走帶語意鍵的 skeleton 路徑（機制分兩軌的權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)「場景套用機制分兩軌」段，歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）。前置條件：`applySkeleton` 只接受已過 `validate(x, "skeleton-draft")` 的輸入。後置條件：`readScene` 與 `diffScene` 是純轉換，不改場景。錯誤行為：轉換或套用丟例外時不寫壞場景、不留半張圖，引擎照保底鏈退文字表格。
 
 ### 4.2 AI 呼叫層 ApiClient（packages/app/src/api-client/）
 
@@ -383,7 +383,7 @@ skeleton 元素的完整欄位驗證（形狀、文字、綁定等）由 `skelet
 
 ## 7. 錯誤與保底總表
 
-白話：每種失敗只有一個對應的保底行為，不給實作者自由發揮的空間。凡涉及草稿與畫圖的保底，權威句在 [ADR-12 草稿](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)，本表引用不改寫。
+白話：每種失敗只有一個對應的保底行為，不給實作者自由發揮的空間。凡涉及草稿與畫圖的保底，權威句在 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)），本表引用不改寫。
 
 | 失敗情況 | 偵測位置 | 唯一保底行為 |
 |---|---|---|

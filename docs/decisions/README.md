@@ -28,3 +28,4 @@
 | 2026-07-04 | 存活許願裁決：A 建議條款、B 質詰同意一場一次、C 語意級版面——做；D 死線護航——不做 | [2026-07-04-wishlist-rulings.md](2026-07-04-wishlist-rulings.md) |
 | 2026-07-04 | 授權定為 MIT；冷啟動前五建議＋安全修繕全數執行、spec 漂移補帳 | [2026-07-04-license-and-onboarding.md](2026-07-04-license-and-onboarding.md) |
 | 2026-07-10 | 流程缺口總檢 27 條拍板：現在補 13、v1 後補 7、明確不補 7 | [2026-07-10-process-gap-rulings.md](2026-07-10-process-gap-rulings.md) |
+| 2026-07-10 | ADR-12、13、14 整包拍板；ADR-12 全形態一步到位、FR-19 機制升必、六項連帶表態 | [2026-07-10-adr-12-13-14-ratification.md](2026-07-10-adr-12-13-14-ratification.md) |

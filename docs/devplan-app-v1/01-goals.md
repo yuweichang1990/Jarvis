@@ -99,7 +99,7 @@ Claude Code 技能形態不廢。分工是：app 是主打的體驗，技能是�
 - **FR-8（必）** 三軸成熟度任一軸低於門檻（0.7）時只續問不產圖；三軸皆達標才呼叫路由器。
 - **FR-9（必）** AI 產圖以元素操作套用到共享場景（ExcalidrawElementSkeleton 或 Mermaid 草稿轉入），使用者能看著圖被逐步畫出來；不以貼靜態圖片取代可編輯元素。
 - **FR-10（必）** 橋接圖是意圖半唯一保證產出的圖；同一張圖更新時就地更新，不疊加新圖（最少圖原則）。
-- **FR-11（必）** 圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，AI 草稿改走 skeleton 直出（直接產生可編輯元素），並在對話中安靜註記一句近似說明（approxNote）；若草稿驗證不過或轉換失敗，就明講「這張圖這步沒畫成」並改貼文字表格（fail-closed）。整條保底鏈全程不出現不可編輯的靜態圖片。approxNote 標的是「AI 起草時的近似」，分兩層：畫布上的近似小字註記允許使用者移除；DiagramEntry 的 `approxNote` 欄位是出生紀錄，永久保留供追溯（權威定義在 [ADR-12 草稿](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)，資料層轉述見 [04-data §3.1](./04-data.md)）。
+- **FR-11（必）** 圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，AI 草稿改走 skeleton 直出（直接產生可編輯元素），並在對話中安靜註記一句近似說明（approxNote）；若草稿驗證不過或轉換失敗，就明講「這張圖這步沒畫成」並改貼文字表格（fail-closed）。整條保底鏈全程不出現不可編輯的靜態圖片。approxNote 標的是「AI 起草時的近似」，分兩層：畫布上的近似小字註記允許使用者移除；DiagramEntry 的 `approxNote` 欄位是出生紀錄，永久保留供追溯（權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)，歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)；資料層轉述見 [04-data §3.1](./04-data.md)）。
 - **FR-12（必）** 使用者在畫布上的修改，AI 於下一輪讀回場景（含必要時的截圖視覺輸入）並納入對話脈絡。
 
 ### 畫布與手感
@@ -113,7 +113,7 @@ Claude Code 技能形態不廢。分工是：app 是主打的體驗，技能是�
 - **FR-16（必）** 使用者輸入自己的 Anthropic API 金鑰；iPad 存鑰匙圈、桌機存 localStorage；金鑰只送往 api.anthropic.com，不經任何第三方伺服器。
 - **FR-17（必）** 金鑰設定時以最低成本呼叫驗證有效性，無效時明確報錯，不得默默進入壞狀態。
 - **FR-18（必）** AI 回覆以 SSE 串流呈現，逐字顯示。
-- **FR-19（加）** 依回合性質分級用模型（旗艦、中階、輕量三級），並讓使用者看得到目前用的是哪一級。
+- **FR-19（必；分級顯示為加）** 依回合性質分級用模型（旗艦、中階、輕量三級）——分級機制為必做（API 層必要欄位、FR-17 驗鑰的前提）；「讓使用者看得到目前用的是哪一級」為加分項（2026-07-10 拍板拆分，見決策紀錄）。
 
 ### 語音
 
@@ -124,7 +124,7 @@ Claude Code 技能形態不廢。分工是：app 是主打的體驗，技能是�
 ### 卷宗與資料
 
 - **FR-23（必）** 卷宗（intent.md、architecture.md、圖的場景檔與匯出圖、README、session.json）落盤在 app 專屬文件目錄，透過檔案 App 可見可匯出；app 不寫入此目錄以外的使用者檔案（O-1）。
-- **FR-24（必）** 圖的編輯真相是場景 JSON；每張圖同時保存匯出的 SVG 或 PNG 供人閱讀與版本控管。
+- **FR-24（必）** 圖的編輯真相是場景 JSON；每張圖同時保存匯出的 SVG（必出）供人閱讀與版本控管，PNG 為選配（2026-07-10 拍板收緊措辭，與 ADR-12 及 04-data §5 一致）。
 - **FR-25（必）** 對話中說「記下來」的內容當輪寫入卷宗；AI 代填的內容一律標「推測」。
 - **FR-26（必）** 所有 AI 產出與檔案讀寫邊界過 schema 驗證，不合法整筆拒絕（fail-closed），不寫壞資料。
 - **FR-27（加）** 卷宗可整包匯出（分享到雲端硬碟或 AirDrop），格式為標準 Markdown、JSON、SVG/PNG。
@@ -229,7 +229,7 @@ BYOK 之下每一次呼叫都直接花使用者的錢，所以省錢護欄是必
 5. **綁定體驗**：拉線吸附提示出現、箭頭綁上圖形後拖動框線會跟隨。
 6. **內建回歸**：FR-15 那 8 條「內建即滿足」的驗收案例在真機上逐條走過。
 
-判定規則：前五項全過為 go；任一項不過，當週評估兩條退路（原生 PencilKit 輸入層或 tldraw 付費授權）並把結論寫成決策紀錄，三天內拍板，不硬拗。
+判定規則：前五項全過為 go；任一項不過，三天內在兩條退路（原生 PencilKit 輸入層——約等於四週計畫重排；tldraw 付費授權——連動收費與免費定位的取捨）與停案之間拍板並寫成決策紀錄，不硬拗（時限與代價描述以 ADR-14 為準，2026-07-10 拍板對齊）。
 
 ### 第 2 至 3 週閘門：核心迴圈跑通
 
@@ -262,10 +262,10 @@ BYOK 之下每一次呼叫都直接花使用者的錢，所以省錢護欄是必
 
 這一節在講：本計畫站在哪三條尚未正式拍板的決定上，以及拍板這件事本身排在哪裡。
 
-支撐本計畫的三份 ADR 目前都是**草稿、待正式拍板**（位於 `docs/design-2026-07-10/adr-drafts/`）：
+支撐本計畫的三份 ADR 已於 **2026-07-10 正式拍板**（T-01 完成；拍板紀錄見 [決策紀錄](../decisions/2026-07-10-adr-12-13-14-ratification.md)，原草稿檔位於 `docs/design-2026-07-10/adr-drafts/`、狀態行均已更新）：
 
-- **ADR-12 草稿**（[場景 JSON 真相源](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）：圖的編輯真相源改為 Excalidraw 場景 JSON，Mermaid 降級為草稿與匯出格式；這是對舊 ADR-2 的合法重審。近似圖保底鏈與 approxNote 生命週期的權威定義也在這份。
-- **ADR-13 草稿**（[獨立 app 加 BYOK 直連加 Capacitor](../design-2026-07-10/adr-drafts/adr-standalone-app-byok.md)）：一份 web 程式碼兩種出貨、v1 不架後端、語音為按住說話；其中決定 5（對話迴圈引擎自持、不採用任何 agent framework，直接架在官方 `@anthropic-ai/sdk` 上）已於 2026-07-10 與產品擁有者確認方向。
-- **ADR-14 草稿**（[畫布採用 Excalidraw](../design-2026-07-10/adr-drafts/adr-canvas-excalidraw.md)）：畫布嵌 `@excalidraw/excalidraw`（MIT），自建檢視器退役；tldraw 與 draw.io 為有明確觸發條件與代價的備案。
+- **ADR-12（已拍板）**（[場景 JSON 真相源](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）：圖的編輯真相源改為 Excalidraw 場景 JSON，Mermaid 降級為草稿與匯出格式；這是對舊 ADR-2 的合法重審。近似圖保底鏈與 approxNote 生命週期的權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）。拍板時裁定適用範圍為**全形態一步到位**——技能形態同步換真相源、反寫引擎退役（落地見任務卡 T-31）。
+- **ADR-13（已拍板）**（[獨立 app 加 BYOK 直連加 Capacitor](../design-2026-07-10/adr-drafts/adr-standalone-app-byok.md)）：一份 web 程式碼兩種出貨、v1 不架後端、語音為按住說話；決定 5（對話迴圈引擎自持、不採用任何 agent framework，直接架在官方 `@anthropic-ai/sdk` 上）同日確認。
+- **ADR-14（已拍板）**（[畫布採用 Excalidraw](../design-2026-07-10/adr-drafts/adr-canvas-excalidraw.md)）：畫布嵌 `@excalidraw/excalidraw`（MIT），自建檢視器退役；tldraw 與 PencilKit 為有明確觸發條件與代價的備案（draw.io 為條件式結構圖備案）。
 
-**本計畫假設這三條的方向成立**，所有元件分解與排程都以此為前提。正式拍板、以及拍板後把結論回寫進 `spec/`（含 ADR-7、ADR-8 的適用範圍註記與 spec/09 的新條目），是任務清單的 **Wave 0**——排在所有實作工作之前，因為 repo 的最高規則是「spec/ 是唯一權威」，實作不能長期跑在草稿上。若拍板結果與草稿方向不同（例如第 1 週 Pencil 手感不過導致換畫布），受衝擊面已由架構收口在場景協作層（SceneBridge）一個模組，本檔第 5 章的功能需求絕大多數不受影響。
+拍板已完成，剩下的是把結論回寫進 `spec/`（含 ADR-7、ADR-8 的適用範圍註記與 spec/09 的新條目），即任務清單 **Wave 0** 的 T-02——排在所有實作工作之前，因為 repo 的最高規則是「spec/ 是唯一權威」，實作不能長期跑在草稿上。若日後任一 ADR 被推翻（例如第 1 週 Pencil 手感不過導致換畫布），依「推翻不改舊檔」另立新 ADR；受衝擊面已由架構收口在場景協作層（SceneBridge）一個模組，本檔第 5 章的功能需求絕大多數不受影響。

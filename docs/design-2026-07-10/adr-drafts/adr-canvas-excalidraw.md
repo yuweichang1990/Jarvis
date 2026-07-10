@@ -1,12 +1,12 @@
-# ADR-14（草稿——待拍板）：畫布採用 Excalidraw（MIT），淘汰自建檢視器；tldraw 與 draw.io 為備案
+# ADR-14（已拍板 2026-07-10）：畫布採用 Excalidraw（MIT），淘汰自建檢視器；tldraw 與 PencilKit 為備案（draw.io 為條件式結構圖備案）
 
 ## 白話導讀
 
 這條決定在講：畫圖的白板不再自己造，改用現成的開源畫布 Excalidraw 嵌進 app 裡；我們自己寫的檢視器（viewer，約 2,600 行）整套退役。人畫線會自動吸到框上、箭頭綁著圖形跟著走——這些別人花十年做好的手感直接拿來用，我們把力氣集中在方法論本身。
 
-狀態：設計定稿待檢視（2026-07-10，PM／設計師／架構師三角色協作＋四路審查後定稿）。
+狀態：**已拍板（2026-07-10，產品擁有者；拍板紀錄見 [decisions](../../decisions/2026-07-10-adr-12-13-14-ratification.md)）**。設計定稿同日（PM／設計師／架構師三角色協作＋四路審查）。正式條文居所是 `spec/09`（T-02 併入後以 spec/09 為準，本檔供歷史追溯）。
 
-- **決策狀態**：草稿——待拍板。依據 [../../replan_2026-07-09.md](../../replan_2026-07-09.md) D1、D2 與其查證表。
+- 依據 [../../replan_2026-07-09.md](../../replan_2026-07-09.md) D1、D2 與其查證表。
 
 ## 背景
 
@@ -14,13 +14,13 @@
 
 ## 決定
 
-**畫布採用 `@excalidraw/excalidraw`（MIT）以 React 元件嵌入，自建檢視器（viewer/ 全套約 2,600 行）退役。** AI 協作走業界已收斂的模式：AI 輸出結構化元素操作（Mermaid 草稿轉入或 ExcalidrawElementSkeleton），套用到人正在編輯的同一份場景；AI 經 getSceneElements 讀回人的修改。宿主對 Excalidraw 的全部接觸面收口在單一「場景協作層」模組，方便日後換牌。
+**畫布採用 `@excalidraw/excalidraw`（MIT）以 React 元件嵌入，自建檢視器（viewer/ 全套約 2,600 行）退役。** AI 協作走業界已收斂的模式：AI 輸出結構化元素操作（Mermaid 草稿轉入或 ExcalidrawElementSkeleton），套用到人正在編輯的同一份場景；AI 經 getSceneElements 讀回人的修改。宿主對 Excalidraw 的全部接觸面收口在單一「場景協作層」模組，方便日後換牌（收口口徑以 T-03 的 lint 紀律為準：全 repo 只有 `packages/app/src/scene-bridge/` 可 import Excalidraw，CanvasHost 需要的畫布元件由 scene-bridge 轉出（re-export）取得——2026-07-10 拍板釐清）。
 
 ## 備案與觸發條件（不畫大餅版：兩條退路都有重大代價，不是「備妥」）
 
 - **tldraw（付費備案）**：觸發條件是第一週真機 Pencil 手感 spike 不過（pen-only 模式仍無法十分鐘順手畫），且評估原生 PencilKit 輸入層的架構代價更高。**代價要先講明**：商用授權約 US$6,000／年，v1 是免費、無收入的 BYOK 產品，沒有商模可以吸收——走這條等於同時逼出收費計畫，或放棄免費定位。
 - **PencilKit 輸入層（重工備案）**：改用 Apple 原生手寫層收筆跡、再橋回 web 畫布。replan 自己標記這是「架構大改」，粗估以週為單位（輸入事件、座標系與 undo 棧都要跨 native 與 web 兩層對齊），等於四週計畫重排。
-- **決策時限**：週 1 spike 若 no-go，三天內拍板走哪條或停案，把結論寫成決策紀錄，不硬拗也不掛著。
+- **決策時限**：週 1 spike 若 no-go，三天內拍板走哪條或停案，把結論寫成決策紀錄，不硬拗也不掛著。（2026-07-10 拍板：接受本框架與代價描述；偏好順序留待實際 no-go 時再定。）
 - **draw.io（結構圖備案）**：若未來出現「大量結構化圖需嚴格版型」的需求（目前方法論的最少圖原則使此需求存疑），才評估 draw.io 嵌入。
 - 觸發時受衝擊面限定在場景協作層一個模組，這是收口設計的目的。
 
@@ -30,13 +30,14 @@ jarvis 的獨有價值在方法論（對話協定、階段引導、圖型路由�
 
 ## 後果
 
-- 28 條 Playwright e2e 驗收案例的 Excalidraw 語境翻譯**已完成**（[../02-experience.md](../02-experience.md) §7）：內建即滿足 8 條（第一週真機回歸驗證）、宿主要補 14 條（列入 app 驗收清單的第一批種子）、不再適用 6 條（附理由退役）。
-- 已知風險承擔：Excalidraw 平板缺口（防手掌誤觸、雙指縮放誤畫等，官方 meta issue 開放中無排程）——週 1 spike 的測試矩陣明確列兩案：內建 penMode 原樣使用，或宿主在 capture 階段攔截非筆的落墨事件並放行多指手勢（後者要處理與內建手勢互搶，不是「只做開關」的量級），spike 結論指名走哪條；0.x 版號的 API 不穩以鎖小版號加合約測試防守；skeleton API 是 beta，以自持 schema 驗證 fail-closed。
+- 28 條 Playwright e2e 驗收案例的 Excalidraw 語境翻譯**已完成**（[../02-experience.md](../02-experience.md) §7）：內建即滿足 8 條（第一週真機回歸驗證）、宿主要補 14 條（列入 app 驗收清單的第一批種子；2026-07-10 拍板：其中第 5、22 條依附的佈景主題 v1 不做，該兩條記豁免，實補 12 條）、不再適用 6 條（附理由退役）。
+- 已知風險承擔：Excalidraw 平板缺口（防手掌誤觸、雙指縮放誤畫等，官方 meta issue 開放中無排程）——週 1 spike 的測試矩陣明確列兩案：內建 penMode 原樣使用，或宿主在 capture 階段攔截非筆的落墨事件並放行多指手勢（後者要處理與內建手勢互搶，不是「只做開關」的量級），spike 結論指名走哪條、擇一結論由產品擁有者親自簽核（2026-07-10 拍板）；0.x 版號的 API 不穩以鎖小版號加合約測試防守；skeleton API 是 beta，以自持 schema 驗證 fail-closed。
 - 本條與 [ADR-12](./adr-scene-json-truth.md)（場景 JSON 為真相源）互為表裡：D1 選了畫布，D3 才有新真相源。畫布截圖進視覺模型的清洗護欄（不變式 9 的截圖通道對應）定義在 [../03-architecture.md](../03-architecture.md) §6.3。
 
 ## 定稿時的同步動作
 
 依 `docs/decisions/README.md`「推翻不改舊檔、兩邊互相註記」的規範：
 
-1. 本條以「背景、決定、理由、後果」格式作為新條目併入 `spec/09-architecture-decisions.md`，並同步更新該檔白話導讀中提及的條目數（本條無直接取代的舊 ADR，viewer 退役的細節由 [../03-architecture.md](../03-architecture.md) §8 移植對照表承接）。
-2. spec/11（風險與技術債）補記 tldraw 與 PencilKit 兩條備案的代價與決策時限，取代先前「已備妥退路」的表述。
+1. 本條以「背景、決定、理由、後果」格式作為新條目併入 `spec/09-architecture-decisions.md`，並視需要更新該檔白話導讀（本條無直接取代的舊 ADR，viewer 退役的細節由 [../03-architecture.md](../03-architecture.md) §8 移植對照表承接）。
+2. spec/11（風險與技術債）補記 tldraw 與 PencilKit 兩條備案的代價與決策時限。「已備妥退路」的既有表述實際位於 [../01-product.md](../01-product.md)（第 9 章風險表與第 8 章判定段，spec/11 並無此語）——已於 2026-07-10 拍板時直接修正該兩處（含 no-go 時限對齊為三天內）。
+3. （2026-07-10 拍板補列）spec/02 C-4（「手繪標註一律需自製檢視器」）、spec/03 情境圖、spec/04 解法策略、spec/05 圖互動層、spec/06 執行期時序、spec/07 部署圖與 §7.4 檢視器安全註記、spec/open-questions.md 第 2 條中以自建檢視器為現行架構的敘述，逐處改寫或加註。

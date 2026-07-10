@@ -126,7 +126,7 @@ flowchart TB
 
 ### 3.8 場景協作層 SceneBridge — `packages/app/src/scene-bridge/`
 
-- **負責**：SceneBridge 必須包住 Excalidraw 的全部接觸面——它是全 repo 唯一允許 import Excalidraw API 的模組（升版或換牌只改這一處）。五個介面：`importMermaid`（AI 的 Mermaid 草稿經 mermaid-to-excalidraw 轉入，五種原生圖型）、`applySkeleton`（套用 AI 的 skeleton 草稿，機制分兩軌：同一輪內的串流中斷續畫與整張重畫走整批替換——AI 畫的元素一律掛同一個 frame 標記，先清掉該標記下的舊 AI 元素、再全數上新元素，絕不疊影；跨輪更新既有圖（FR-10 就地更新）走語意鍵 upsert——同鍵元素就地改內容、不動位置與尺寸，更新草稿中不再出現的鍵其對應 AI 元素移除；兩軌都不碰人畫的元素）、`readScene`（把元素陣列轉成去座標、留結構與文字的 SceneDigest，每段元素文字先過 Sanitize）、`diffScene`（比對前後兩份摘要，產出人改了什麼的 SceneDelta）、`exportScene`（匯出 SVG 或 PNG）。語意鍵（catalogId 加節點名）寫在每個 AI 元素的 `customData`，用途有三：草稿內元素互相指涉（箭頭端點、frame 歸屬）、讀回摘要時給模型穩定的節點身分、跨輪 upsert 的比對鍵；Mermaid 僅用於一張圖的第一版草稿，之後的更新一律走帶語意鍵的 skeleton 路徑。機制的權威定義在 [ADR-12 草稿的「場景套用機制分兩軌」補充拍板段](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)，時序展開見 [05-flows §3.e](./05-flows.md)。
+- **負責**：SceneBridge 必須包住 Excalidraw 的全部接觸面——它是全 repo 唯一允許 import Excalidraw API 的模組（升版或換牌只改這一處）。五個介面：`importMermaid`（AI 的 Mermaid 草稿經 mermaid-to-excalidraw 轉入，五種原生圖型）、`applySkeleton`（套用 AI 的 skeleton 草稿，機制分兩軌：同一輪內的串流中斷續畫與整張重畫走整批替換——AI 畫的元素一律掛同一個 frame 標記，先清掉該標記下的舊 AI 元素、再全數上新元素，絕不疊影；跨輪更新既有圖（FR-10 就地更新）走語意鍵 upsert——同鍵元素就地改內容、不動位置與尺寸，更新草稿中不再出現的鍵其對應 AI 元素移除；兩軌都不碰人畫的元素）、`readScene`（把元素陣列轉成去座標、留結構與文字的 SceneDigest，每段元素文字先過 Sanitize）、`diffScene`（比對前後兩份摘要，產出人改了什麼的 SceneDelta）、`exportScene`（匯出 SVG 或 PNG）。語意鍵（catalogId 加節點名）寫在每個 AI 元素的 `customData`，用途有三：草稿內元素互相指涉（箭頭端點、frame 歸屬）、讀回摘要時給模型穩定的節點身分、跨輪 upsert 的比對鍵；Mermaid 僅用於一張圖的第一版草稿，之後的更新一律走帶語意鍵的 skeleton 路徑。機制的權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)「場景套用機制分兩軌」段（歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)），時序展開見 [05-flows §3.e](./05-flows.md)。
 - **不負責**：SceneBridge 不決定畫什麼（草稿由引擎經 Router 與模型取得）、不解讀人改圖的意圖（那是模型讀 SceneDelta 後的事）、不落盤卷宗條目（只提供場景檔內容與匯出物給 DossierWriter）。
 - **對外提供**：上列五個介面。簽名見 [03-interfaces](./03-interfaces.md)。
 - **依賴**：`@excalidraw/excalidraw`（經 CanvasHost 交出的 excalidrawAPI 控制柄）、`@excalidraw/mermaid-to-excalidraw`、core 的 Sanitize 與 Validate（skeleton 草稿與 SceneDigest 過 schema）。
@@ -249,4 +249,4 @@ jarvis/
 └── tests/                         # 既有 pytest 與 e2e；TS 側測試住在各 package 內
 ```
 
-一條收尾的紀律：目錄歸屬就是依賴方向的宣告——`packages/core` 不得 import `packages/app` 的任何東西，`packages/app` 以外不得 import Excalidraw，`packages/app/src/key-vault/` 以外不得出現金鑰明文。違反其中任何一條都是架構錯誤，列入 no-bypass 架構測試的斷言範圍。
+一條收尾的紀律：目錄歸屬就是依賴方向的宣告——`packages/core` 不得 import `packages/app` 的任何東西，`packages/app/src/scene-bridge/` 以外不得 import Excalidraw（2026-07-10 拍板釐清：以此嚴格口徑為準，CanvasHost 需要的畫布元件由 scene-bridge 轉出取得），`packages/app/src/key-vault/` 以外不得出現金鑰明文。違反其中任何一條都是架構錯誤，列入 no-bypass 架構測試的斷言範圍。

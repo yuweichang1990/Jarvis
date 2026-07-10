@@ -6,7 +6,7 @@
 
 用搬家來比喻：對話是搬家過程，卷宗（dossier，一個資料夾）是搬完之後的新家。新家裡有給人讀的文件（intent.md、architecture.md、README.md）、有圖（一張圖一個場景檔加一張 SVG）、還有一個機器專用的儲藏室（`.design/` 目錄，放跨輪狀態與圖的索引）。除了卷宗，還有一個所有形態共用的倉庫（`assets/` 目錄），放方法論的規則書——圖目錄、路由規則、階段引導、schema——Python 技能形態與 TypeScript app 形態都只讀這個倉庫，不各留副本。
 
-本文件的權威來源是 [../design-2026-07-10/03-architecture.md](../design-2026-07-10/03-architecture.md) 第 5 節（資料設計）與 [../design-2026-07-10/04-gap-rulings-addendum.md](../design-2026-07-10/04-gap-rulings-addendum.md)（FR-34 到 FR-43 的落地設計）；「近似圖」的判準與 approxNote 的生命週期，權威定義在 [ADR-12 草稿](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)，本文只引用不改寫。全篇貫穿例照舊：阿哲的全家記帳 App（repo 內 `examples/expense-app` 是它的 v1 卷宗成品，遷移一節會直接拿它當例子）。
+本文件的權威來源是 [../design-2026-07-10/03-architecture.md](../design-2026-07-10/03-architecture.md) 第 5 節（資料設計）與 [../design-2026-07-10/04-gap-rulings-addendum.md](../design-2026-07-10/04-gap-rulings-addendum.md)（FR-34 到 FR-43 的落地設計）；「近似圖」的判準與 approxNote 的生命週期，權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)），本文只引用不改寫。全篇貫穿例照舊：阿哲的全家記帳 App（repo 內 `examples/expense-app` 是它的 v1 卷宗成品，遷移一節會直接拿它當例子）。
 
 ## 2. 卷宗 v2 完整目錄樹
 
@@ -57,7 +57,7 @@ interface DiagramEntry {
 }
 ```
 
-approxNote 的規則整段引用 [ADR-12](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)（草稿待拍板，拍板前以下為建議案）：「近似」只發生在 AI 起草階段——圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，草稿走 skeleton 直出，approxNote 必填。approxNote 是**出生紀錄**：只要這張圖由近似草稿起家，這個欄位就永久保留供追溯（措辭如「初稿以近似畫法起草」）；畫布上那行小字註記只是起草當下的提示，人接手後可以移除，但 DiagramEntry 裡的欄位不隨之刪除。卷宗寫入器的驗證規則「近似圖必有 approxNote」不變。
+approxNote 的規則整段引用 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（已拍板 2026-07-10；歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）：「近似」只發生在 AI 起草階段——圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，草稿走 skeleton 直出，approxNote 必填。approxNote 是**出生紀錄**：只要這張圖由近似草稿起家，這個欄位就永久保留供追溯（措辭如「初稿以近似畫法起草」）；畫布上那行小字註記只是起草當下的提示，人接手後可以移除，但 DiagramEntry 裡的欄位不隨之刪除。卷宗寫入器的驗證規則「近似圖必有 approxNote」不變。
 
 DiagramEntry 目前沒有獨立的 JSON Schema 檔，形狀以本節 TypeScript 型別為準，由 DossierWriter 的驗證純函式檢查；spec 回寫時再決定是否為它立第七份 schema。
 
@@ -165,7 +165,7 @@ interface SkeletonElement {
 interface LegendItem { symbol: string; meaning: string }   // 例如虛線代表「規劃中」
 ```
 
-`title` 是必填欄位，這就是 FR-40「每張圖強制標題」在資料層的落點（格式為圖型名加主題，例如「橋接圖：全家記帳 App」）；用到非自明記號時 `legend` 必附最小圖例——寫入器落盤驗證同步把關這兩條。語意鍵（semanticKey）的作用有三：其一，草稿內的元素互相指涉靠它（`start`、`end`、`frameKey` 都以語意鍵指名對象）；其二，場景協作層把它寫進每個 AI 元素的 `customData`，讀回摘要（SceneDigest）時給模型穩定的節點身分；其三，跨輪更新既有圖時它是 upsert 的比對鍵——同鍵元素就地改內容、不動位置與尺寸。「更新一張圖」不會變成「再畫一張疊上去」由兩軌各自守住：同一輪內的續畫與整張重畫走以圖為單位整批替換（同一張圖的 AI 元素掛同一個 frame 標記，重上前先清掉該標記下的舊 AI 元素），跨輪更新走上述語意鍵 upsert，兩軌都不碰人畫的元素（機制分軌的權威定義在 [ADR-12 草稿的補充拍板段](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)，時序見 [05-flows §3.e](./05-flows.md)）。
+`title` 是必填欄位，這就是 FR-40「每張圖強制標題」在資料層的落點（格式為圖型名加主題，例如「橋接圖：全家記帳 App」）；用到非自明記號時 `legend` 必附最小圖例——寫入器落盤驗證同步把關這兩條。語意鍵（semanticKey）的作用有三：其一，草稿內的元素互相指涉靠它（`start`、`end`、`frameKey` 都以語意鍵指名對象）；其二，場景協作層把它寫進每個 AI 元素的 `customData`，讀回摘要（SceneDigest）時給模型穩定的節點身分；其三，跨輪更新既有圖時它是 upsert 的比對鍵——同鍵元素就地改內容、不動位置與尺寸。「更新一張圖」不會變成「再畫一張疊上去」由兩軌各自守住：同一輪內的續畫與整張重畫走以圖為單位整批替換（同一張圖的 AI 元素掛同一個 frame 標記，重上前先清掉該標記下的舊 AI 元素），跨輪更新走上述語意鍵 upsert，兩軌都不碰人畫的元素（機制分軌的權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)「場景套用機制分兩軌」段，歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)；時序見 [05-flows §3.e](./05-flows.md)）。
 
 ## 4. assets/ 共用資產清單
 

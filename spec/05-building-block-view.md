@@ -40,6 +40,8 @@ flowchart TB
 > 註：本圖以 `flowchart` 近似呈現 C4 Container（C2）。
 >
 > 哪些容器以 **subagent** 落地（種子抽取／質詰面板／一致性檢查），見 5.4 與 ADR-8。
+>
+> 註（2026-07-10）：圖中「圖互動層」已被 ADR-14 取代（2026-07-10）：畫布改嵌 Excalidraw，接觸面收口在 `packages/app/src/scene-bridge/`。原圖保留供追溯。
 
 ## 5.2 容器職責表
 
@@ -52,8 +54,12 @@ flowchart TB
 | **圖目錄** | 23 張圖的資料（id／半／階段／呈現法／忠實度／種子強度／優先級；清單見 8.7） | 流程控制 | P0→ |
 | **卷宗寫入器** | 寫 `intent.md`／`architecture.md`／`diagrams/*.mmd`＋自動 README 索引 | 渲染 | P0→ |
 | **渲染／語法檢查** | `.mmd` 過 Mermaid 解析、確保語法無誤 | 自由排版 | P0→ |
-| **圖互動層** | 自製檢視器＋手繪覆蓋層＋getBBox 定位＋format 反寫 | 像素級自由排版 | P2.5 |
+| **圖互動層**（已被 ADR-14 取代，2026-07-10，見表下註） | 自製檢視器＋手繪覆蓋層＋getBBox 定位＋format 反寫 | 像素級自由排版 | P2.5 |
 | **種子抽取** | 從現成 repo 抽 import／符號邊，預填架構結構圖種子 | 擋住 green-field | P4 |
+
+> 註（2026-07-10）：「圖互動層」一列已被 ADR-14 取代（2026-07-10）：畫布改嵌 Excalidraw，接觸面收口在 `packages/app/src/scene-bridge/`；自製檢視器整套退役。原列保留供追溯。
+>
+> 註（2026-07-10）：卷宗寫入器 v2 起寫 `diagrams/*.scene.json`＋匯出物（`.mmd` 降為草稿留檔，見 spec/08 §8.9.1）；Mermaid 解析僅適用於草稿與匯出物（spec/10 驗收 6）。
 
 ## 5.3 Level 2 — 對談引擎的元件（C3，文字描述）
 
@@ -89,3 +95,15 @@ flowchart TB
 | 卷宗一致性／完整性檢查 | **subagent（週期性）** | 自主查漏：近似圖漏註記、待釐清未寫入、圖與結論對不上 |
 
 > subagent 講的是「把一件工作派出去、各自隔離地跑完再回報」；MCP（ADR-7）講的是「把整個技能封裝起來對外供應」——兩者是不同維度，可並存：MCP 化後內部照樣可派 subagent。
+
+### 5.4.1 app 形態的落地對照（2026-07-10 依 ADR-13 增補）
+
+2026-07-10 拍板 ADR-13 之後，系統多了第二個形態——獨立平板 app（不住在 Claude Code 裡，部署見 spec/07 §7.5）。上表的技能形態照舊不動；「心臟／旁支／真實腳本」的分工原則在 app 形態不變，只是每個位置換成等價零件：
+
+| 原則位置 | 技能形態（照舊） | app 形態（ADR-13） |
+|---|---|---|
+| 對談心臟 | 主迴圈 skill | **自寫的薄對話迴圈引擎（DialogueLoopEngine，TypeScript）**——固定五步、純函式加狀態轉移器，直接架在官方 `@anthropic-ai/sdk` 上，不採用 agent framework（ADR-13 決定 5） |
+| 自主旁支（質詰面板、一致性檢查等） | subagent | **等價的背景 API 呼叫**，並繼承 ADR-8 的全部約束——輸出先收斂成一條再過挑戰閘門節流（不得繞過閘門變連珠炮）、拿到的不可信文字仍先走清洗通道（不變式 9）。兩個子代理提示檔移入 `assets/prompts/` 兩形態同源共用；種子抽取的背景呼叫在 app v1 沒有執行點（brown-field 掃描留在技能形態） |
+| 高頻可窮舉的決策（選圖路由、成熟度門檻、對位判斷等） | LLM 之外的真實腳本 | **照舊是 LLM 之外的真實腳本**（TypeScript 純函式；既有 pytest 的輸入輸出對就是 TS 版的規格，測資平移成等價測試才算移植完成） |
+
+**monorepo 佈局**：為了讓兩形態共用同一套規則資料，repo 改為 monorepo（一個 repo 裝多個套件）——`packages/core`（TypeScript 方法論核心，純邏輯）、`packages/app`（React 加 Excalidraw 的 web app，依賴 core）、`packages/shell`（Capacitor 原生殼）三套件；既有 `src/jarvis/`（Python 技能形態）續用並改讀兩形態共用的 `assets/` 資料目錄。目錄樹與依賴方向紀律的正典見 [docs/devplan-app-v1/02-components.md](../docs/devplan-app-v1/02-components.md) §6，本章不重複維護。

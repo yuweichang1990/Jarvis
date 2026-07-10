@@ -18,7 +18,7 @@
 | `04-solution-strategy.md` | 4 解決策略 | 核心做法的一頁總綱 | — |
 | `05-building-block-view.md` | 5 建構區塊視圖 | 內部容器／模組分解 | **C2 容器圖**、C3 元件 |
 | `06-runtime-view.md` | 6 執行期視圖 | 跑起來時誰呼叫誰 | **使用者流程圖**＋3 張**循序圖** |
-| `07-deployment-view.md` | 7 部署視圖 | Skill→MCP 的落地形態 | 部署近似圖 |
+| `07-deployment-view.md` | 7 部署視圖 | Skill→MCP 的落地形態＋app 形態（§7.5，ADR-13） | 部署近似圖 |
 | `08-crosscutting-concepts.md` | 8 跨切面概念 | 資料模型、圖目錄、護欄、清洗、StageGuide | **資料 UML（class＋ER）** |
 | `09-architecture-decisions.md` | 9 架構決策 | ADR：路由器在 LLM 外、兩層模型等 | — |
 | `10-quality-requirements.md` | 10 品質需求 | 可證偽不變式＋品質情境＋驗收 | — |
@@ -30,16 +30,18 @@
 
 | spec 章節 | 出廠品（衝突時互相對照，發現漂移要回寫） |
 |---|---|
-| 8.1 資料模型 | `src/jarvis/schemas/*.schema.json`（機器驗證的契約本體） |
-| 8.3 路由規則 | `src/jarvis/data/router-rules.json` |
-| 8.4 StageGuide | `src/jarvis/stage-guides/**/v*.json`（版本化） |
-| 8.7 圖目錄 | `src/jarvis/data/catalog.json` |
+| 8.1 資料模型 | `assets/schemas/*.schema.json`（機器驗證的契約本體；2026-07-10 起兩形態共用，見 T-04） |
+| 8.3 路由規則 | `assets/router-rules.json` |
+| 8.4 StageGuide | `assets/stage-guides/**/v*.json`（版本化） |
+| 8.7 圖目錄 | `assets/catalog.json` |
 | 第 9 章 ADR | 架構類決策記這裡；產品／流程類記 `docs/decisions/` |
+| 第 9 章 ADR-12 圖的編輯真相源（2026-07-10 起） | 使用者卷宗 `diagrams/*.scene.json`（Excalidraw 場景 JSON，一張圖一檔）；`.mmd` 降為 AI 草稿與匯出物，不再是正本 |
 
 ## 目前狀態
 
 - **階段**：arc42 規格**已定稿並通過審查**；`open-questions.md` 8 項已於 2026-07-03 全數拍板（預設全收，技能名定為 `jarvis`）。**P0–P5 已於 2026-07-04 全數實作完成並通過各階段退出條件**（10.4；驗收 1–9 全過）——程式碼在 `src/jarvis/`，元件分解、派工與完成紀錄見 `docs/PLAN.md`。
 - **下一步**：進入使用與迭代期——拿真實對話回饋 StageGuide（R-5 的迭代路徑），已知留待事項見 `docs/PLAN.md` 進度節。
+- **2026-07-10 轉向**：拍板 ADR-12／13／14（獨立平板 app、畫布改用 Excalidraw、場景 JSON 為真相源），spec/ 已回寫上述條文；開發規劃與任務拆解見 `docs/devplan-app-v1/`。
 
 ## 鎖定的地基決策（已拍板、非待議；ADR 詳見第 9 章）
 
@@ -48,3 +50,4 @@
 3. **同一夥伴、兩種姿態**：意圖半像一位會反問的副駕，架構半像一位會主動提案的架構師；這個切換要讓人自然感覺到，而不是大聲宣布。
 4. **選圖採兩層**：LLM 讀出結構化訊號、決定性路由器做映射；一次只挑一張主圖，永不把整份圖菜單（23 張）丟給使用者。
 5. **圖互動採「兩層模型」（選項 1）**：以 Mermaid 文字為真相源，外加一層手繪覆蓋層；**否決** draw.io 式像素級自由排版（選項 3）。
+   - **〔已被 ADR-12 取代，2026-07-10〕**：圖的編輯真相源改為 **Excalidraw 場景 JSON**（卷宗 `diagrams/*.scene.json`，一張圖一檔），Mermaid 降級為 AI 第一版草稿與匯出格式；畫布改用現成的 Excalidraw 嵌入、自建檢視器退役（ADR-14）。「不自己造繪圖引擎」的原意由「採用現成畫布」延續，但「整理不保留手擺位置」已反轉——人排的版面是正本的一部分，AI 跨輪更新走語意鍵 upsert、不動位置與尺寸。正式條文見第 9 章 ADR-12／ADR-14。

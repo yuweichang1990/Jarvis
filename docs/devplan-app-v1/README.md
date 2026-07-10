@@ -23,11 +23,11 @@
 - **產品設計包**已寫完，位於 [`docs/design-2026-07-10/`](../design-2026-07-10/)：包含產品定位與人物誌與功能需求 FR-1 到 FR-33（01-product）、畫面與互動流程與 28 條 e2e 驗收翻譯表（02-experience）、容器圖與模組與協定與資料與安全與移植對照（03-architecture）、補遺拍板 FR-34 到 FR-43 與發版清單骨架（04-gap-rulings-addendum），以及三份 ADR 草稿（adr-drafts/）。
 - **流程缺口 27 條拍板**已記錄成決策文件：[`docs/decisions/2026-07-10-process-gap-rulings.md`](../decisions/2026-07-10-process-gap-rulings.md)。
 - **本開發文件包（devplan-app-v1）**已寫完，也就是你現在讀的這包。
+- **三份 ADR（ADR-12 場景 JSON 真相源、ADR-13 獨立 app 加 BYOK、ADR-14 畫布採用 Excalidraw）已於 2026-07-10 正式拍板**（T-01 完成），含 ADR-12 適用範圍「全形態一步到位」、FR-19 優先級拆分等連帶裁決；拍板紀錄見 [decisions](../decisions/2026-07-10-adr-12-13-14-ratification.md)，詳細狀態見 [01-goals 第 9 章](./01-goals.md)。
 
 **尚未完成的部分：**
 
-- 支撐本計畫的三份 ADR（ADR-12 場景 JSON 真相源、ADR-13 獨立 app 加 BYOK、ADR-14 畫布採用 Excalidraw）目前**都還是草稿、待正式拍板**；詳細狀態見 [01-goals 第 9 章](./01-goals.md)。
-- 拍板後的結論**尚未回寫進 `spec/`**。repo 的最高規則是「spec/ 是唯一權威」，所以拍板與回寫排在任務清單的 Wave 0，先於所有實作。
+- 拍板後的結論**尚未回寫進 `spec/`**（T-02 待做）。repo 的最高規則是「spec/ 是唯一權威」，所以回寫排在任務清單的 Wave 0，先於所有實作。
 - **app 的程式碼尚未動工，目前是 0 行**。monorepo 的 packages/ 目錄都還不存在，要靠 Wave 0 的腳手架任務建立。
 
 **既有資產（續用，不重寫）：**

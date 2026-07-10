@@ -20,7 +20,7 @@
 
 ## 三份 ADR 草稿（replan 待辦 1 的完成品，均待拍板）
 
-- [ADR-12：場景 JSON 為編輯真相源](./adr-drafts/adr-scene-json-truth.md)——重審並取代 ADR-2、ADR-11；「近似」判準與 approxNote 生命週期、fail-closed 保底鏈的**權威定義**都在這份，其餘文件一律引用。
+- [ADR-12：場景 JSON 為編輯真相源](./adr-drafts/adr-scene-json-truth.md)——重審並取代 ADR-2、ADR-11；「近似」判準與 approxNote 生命週期、fail-closed 保底鏈的**權威定義**已隨拍板移居 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)，其餘文件一律引用 spec/09，本份僅供歷史追溯。
 - [ADR-13：獨立 app＋BYOK 直連＋Capacitor 殼](./adr-drafts/adr-standalone-app-byok.md)——含 ADR-7、ADR-8 在 app 形態的適用範圍調整與費用護欄。
 - [ADR-14：畫布選 Excalidraw](./adr-drafts/adr-canvas-excalidraw.md)——含 tldraw／PencilKit 兩條備案的真實代價與三天決策時限。
 

@@ -10,7 +10,7 @@
 
 全篇與 [01 產品定義](./01-product.md)、[02 體驗設計](./02-experience.md) 用同一個貫穿例：**獨立開發者阿哲用 jarvis 規劃一個家庭記帳 App**（repo 內 `examples/expense-app` 就是這例子的卷宗成品）。阿哲說「我想做一個全家一起用的記帳 App」，jarvis 追問幾輪後畫出橋接圖（bridge diagram），阿哲用 Apple Pencil 把「拍發票自動記帳」那個框圈起來說「這塊最重要」，jarvis 讀回畫布繼續往下聊。
 
-狀態：設計定稿待檢視（2026-07-10，PM／設計師／架構師三角色協作＋四路審查後定稿）。依據 [../replan_2026-07-09.md](../replan_2026-07-09.md)（D1–D5）；與 spec/ 衝突之處以三份 ADR 草稿走重審程序（[ADR-12](./adr-drafts/adr-scene-json-truth.md)、[ADR-13](./adr-drafts/adr-standalone-app-byok.md)、[ADR-14](./adr-drafts/adr-canvas-excalidraw.md)），其餘一律遵守既有護欄。
+狀態：設計定稿（2026-07-10，PM／設計師／架構師三角色協作＋四路審查後定稿）。依據 [../replan_2026-07-09.md](../replan_2026-07-09.md)（D1–D5）；三份 ADR（[ADR-12](./adr-drafts/adr-scene-json-truth.md)、[ADR-13](./adr-drafts/adr-standalone-app-byok.md)、[ADR-14](./adr-drafts/adr-canvas-excalidraw.md)）已於 2026-07-10 正式拍板（紀錄見 [decisions](../decisions/2026-07-10-adr-12-13-14-ratification.md)），與 spec/ 衝突之處以該三份 ADR 為準、spec 回寫進行中（T-02）；其餘一律遵守既有護欄。注意：本檔 §7／§8／§10.6 的「技能形態 .mmd 形態內自洽、mcp_server 原樣續用」建議案已被拍板裁決（全形態一步到位、反寫引擎退役，見決策紀錄第 2 條與任務卡 T-31）取代。
 
 ## 2. 架構總覽
 
@@ -117,7 +117,7 @@ exportScene(fmt: "svg" | "png"): Promise<Blob>         // 官方 exportToSvg／e
 
 - **快照與差異比對**（02 §4.5「比對上一輪的場景摘要找出人改了什麼」）：每輪結束時把當輪的 `SceneDigest` 存進 `session.json`（摘要本來就去了座標與樣式，體積小，適合放會談狀態）；下一輪開始時 `diffScene(上輪快照, 當前摘要)` 產出 `SceneDelta`，交給對話迴圈引擎（引擎在回合中自行呼叫本層取得），AI 看到的是「人加了『發票掃描？』這個框、拉了一條線到『隨手記一筆』」這種等級的描述，不是整份場景重讀。
 - **語意鍵**：AI 產出的每個元素都帶語意鍵（catalogId 加節點名），寫在元素的 `customData`——skeleton 直出路徑要求 AI 帶，Mermaid 轉入路徑由本層在轉入當下補上。語意鍵的用途有三：草稿內元素互相指涉、讀回摘要時給模型穩定的節點身分、跨輪更新（upsert）時的比對鍵。
-- **場景套用分兩軌**：AI 畫的元素一律掛同一個 frame 標記。同一輪內的串流中斷續畫與整張重畫，走以圖為單位整批替換（[02 §6](./02-experience.md) 表下的展開段）——`applySkeleton` 先整批清掉該標記下的舊 AI 元素、再全數上新元素；串流中斷後按「繼續」補畫時，請模型把這張圖完整重出一遍，走同一條替換規則。upsert 只負責跨輪更新既有圖（01 FR-10 就地更新與 §7 #18 的不疊影）——AI 以帶語意鍵的 skeleton 輸出更新，同鍵元素就地改內容、不動位置與尺寸，更新草稿中不再出現的鍵其對應 AI 元素移除。兩軌都不碰人畫的元素（機制分軌為 2026-07-10 補充拍板，權威定義見 [ADR-12 草稿](./adr-drafts/adr-scene-json-truth.md)的補充拍板段）。
+- **場景套用分兩軌**：AI 畫的元素一律掛同一個 frame 標記。同一輪內的串流中斷續畫與整張重畫，走以圖為單位整批替換（[02 §6](./02-experience.md) 表下的展開段）——`applySkeleton` 先整批清掉該標記下的舊 AI 元素、再全數上新元素；串流中斷後按「繼續」補畫時，請模型把這張圖完整重出一遍，走同一條替換規則。upsert 只負責跨輪更新既有圖（01 FR-10 就地更新與 §7 #18 的不疊影）——AI 以帶語意鍵的 skeleton 輸出更新，同鍵元素就地改內容、不動位置與尺寸，更新草稿中不再出現的鍵其對應 AI 元素移除。兩軌都不碰人畫的元素（機制分軌為 2026-07-10 補充拍板，權威定義見 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)「場景套用機制分兩軌」段，歷史草稿：[adr-drafts](./adr-drafts/adr-scene-json-truth.md)）。
 
 `readScene` 是純函式轉換：吃元素陣列，吐「節點清單（id、形狀、文字）＋連線清單（誰連誰，讀 startBinding／endBinding）＋群組與 frame 歸屬」，丟掉座標與樣式細節。這讓「人圈了哪個框、加了哪條線」變成模型讀得懂又省 token 的結構。Excalidraw 的 API 只在這個模組被 import——升版時只改這一檔（見 §10）。
 
@@ -173,7 +173,7 @@ sequenceDiagram
 
 **結構化輸出用工具呼叫（tool use），不用裸 JSON 區塊。** 理由：Anthropic 的工具呼叫有 schema 約束與串流增量（input JSON delta），比從自由文字裡撈 JSON 穩，也天然把「說話」與「結構」分流。工具掛載規則一句話講清楚：`report_signals` 每輪必掛且必呼叫；`emit_diagram` 僅在起草輪掛上，且提示裡只給 router 選定的那**一張**圖的 diagram-guide——模型自始至終沒有機會選圖。`emit_diagram` 的入參二選一：`{ format: "mermaid", source: string }`（五種原生可轉圖型走這條，轉入後是可編輯元素）或 `{ format: "skeleton", elements: Skeleton[] }`（其餘圖型直出元素）。
 
-**保底行為只有一條鏈，四份文件同句（權威定義在 [ADR-12](./adr-drafts/adr-scene-json-truth.md)）**：五種原生圖型之外，AI 草稿走 skeleton 直出（必附 approxNote）；skeleton 或 Mermaid 草稿驗證不過、或轉換丟例外時，fail-closed——明講「這張圖這步沒畫成」並改貼文字表格（沿用「通道失敗一次就換」的交付順序）；**全程不出現靜態圖片**，不寫壞場景檔、不留半張圖。感知訊號驗不過也一樣：整輪退保底，照 StageGuide 的 fallback 問句續問，不猜訊號。
+**保底行為只有一條鏈，四份文件同句（權威定義在 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)，歷史草稿：[adr-drafts](./adr-drafts/adr-scene-json-truth.md)）**：五種原生圖型之外，AI 草稿走 skeleton 直出（必附 approxNote）；skeleton 或 Mermaid 草稿驗證不過、或轉換丟例外時，fail-closed——明講「這張圖這步沒畫成」並改貼文字表格（沿用「通道失敗一次就換」的交付順序）；**全程不出現靜態圖片**，不寫壞場景檔、不留半張圖。感知訊號驗不過也一樣：整輪退保底，照 StageGuide 的 fallback 問句續問，不猜訊號。
 
 **token 節流**：場景摘要有兩段閘。第一段，`readScene` 本來就丟座標與樣式，正常規模的圖（記帳 App 的橋接圖約 20 個元素）摘要只有幾百 token。第二段，元素數超過門檻（暫定 300）時退化為「只列出 frame 與群組層級、各群的節點數，以及帶文字的節點」，並在提示裡如實標注「場景過大，僅摘要」。畫布截圖給視覺模型是**選配升級**，只在模型明說讀不懂結構摘要時才附一張，且必須通過 §6.3 的截圖通道護欄。
 
@@ -218,7 +218,7 @@ interface DiagramEntry {
 }
 ```
 
-**「近似」的判準與 approxNote 的生命週期，權威定義在 [ADR-12](./adr-drafts/adr-scene-json-truth.md)，本節是引用；ADR-12 目前是草稿，拍板前以下皆為建議案。**摘要如下：近似只發生在 **AI 起草階段**——該圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，草稿走 skeleton 直出，approxNote 必填、一句安靜註記。approxNote 是**出生紀錄**：只要這張圖由近似草稿起家，`DiagramEntry.approxNote` 就永久保留供追溯（措辭是「初稿以近似畫法起草」），卷宗驗證規則（§3.8「近似圖必有 approxNote」）不變；至於畫布上的那行小字註記，只是起草當下的提示，預設鎖定防誤刪但可解鎖，人接手改圖後允許自行移除——對話與檔案櫃的標注才是權威，畫布上的字不是。
+**「近似」的判準與 approxNote 的生命週期，權威定義在 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（已拍板 2026-07-10；歷史草稿：[adr-drafts](./adr-drafts/adr-scene-json-truth.md)），本節是引用。**摘要如下：近似只發生在 **AI 起草階段**——該圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，草稿走 skeleton 直出，approxNote 必填、一句安靜註記。approxNote 是**出生紀錄**：只要這張圖由近似草稿起家，`DiagramEntry.approxNote` 就永久保留供追溯（措辭是「初稿以近似畫法起草」），卷宗驗證規則（§3.8「近似圖必有 approxNote」）不變；至於畫布上的那行小字註記，只是起草當下的提示，預設鎖定防誤刪但可解鎖，人接手改圖後允許自行移除——對話與檔案櫃的標注才是權威，畫布上的字不是。
 
 **版本控管友善性的取捨**：場景 JSON 是機器格式，元素每被動一下，versionNonce、updated 這些揮發欄位（volatile fields）就整批變動，原始檔的 git diff 幾乎不可讀。這是拿「保住人手排版面」換掉「文字 diff 可讀」的明確代價（D3 已拍板）。補償兩層：第一層，落盤前做**規範化序列化**——鍵排序、固定縮排、剝離 updated、固定 versionNonce（這些欄位對單人本機編輯沒有語意），讓「只改了一個框的字」的 diff 真的只有幾行；第二層，雙份可讀物——SVG 匯出讓人在 PR 裡看得到圖長什麼樣，flowchart 類另附 Mermaid 匯出當語意層對照。即使如此，場景 JSON 的 diff 只承諾「不無謂爆炸」，不承諾「逐行像讀文章」——圖的審閱以 SVG 視覺比對為主。
 
