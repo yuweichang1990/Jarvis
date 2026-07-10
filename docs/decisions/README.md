@@ -27,3 +27,4 @@
 | 2026-07-04 | 定位原則：把設計聊清楚——可給建議，絕不替拍板、不跳過討論、不寫程式 | [2026-07-04-design-not-code-principle.md](2026-07-04-design-not-code-principle.md) |
 | 2026-07-04 | 存活許願裁決：A 建議條款、B 質詰同意一場一次、C 語意級版面——做；D 死線護航——不做 | [2026-07-04-wishlist-rulings.md](2026-07-04-wishlist-rulings.md) |
 | 2026-07-04 | 授權定為 MIT；冷啟動前五建議＋安全修繕全數執行、spec 漂移補帳 | [2026-07-04-license-and-onboarding.md](2026-07-04-license-and-onboarding.md) |
+| 2026-07-10 | 流程缺口總檢 27 條拍板：現在補 13、v1 後補 7、明確不補 7 | [2026-07-10-process-gap-rulings.md](2026-07-10-process-gap-rulings.md) |
