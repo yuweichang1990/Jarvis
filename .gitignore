@@ -15,3 +15,11 @@ out/
 
 # 實驗專用目錄（易用性測試、探索性資料——刻意不入庫）
 /experiments/
+
+# monorepo（packages/）各套件自己的依賴與建置產物
+packages/*/node_modules/
+packages/*/dist/
+
+# 注意：packages/shell/ios/ 底下的 Pods、DerivedData、xcuserdata 等已由
+# `npx cap add ios` 自動產生的 packages/shell/ios/.gitignore 排除，這裡不重複列。
+# ios/App.xcodeproj、App.xcworkspace、Podfile、Info.plist 等原生專案本體要入庫（Capacitor 慣例）。

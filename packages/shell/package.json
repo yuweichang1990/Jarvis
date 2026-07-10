@@ -1,0 +1,23 @@
+{
+  "name": "jarvis-shell",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Capacitor 7 原生殼骨架；ios/ 原生專案已用 cap add ios 生成完畢，尚缺 pod install 與 Xcode 編譯驗證（需 macOS，見 capacitor.config.ts 開頭註解；cap:add:ios 已執行過不要重跑，cap:sync／cap:open:ios 備用）",
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "cap:add:ios": "cap add ios",
+    "cap:sync": "cap sync",
+    "cap:open:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.6.7"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.7",
+    "@capacitor/ios": "^7.6.7",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
