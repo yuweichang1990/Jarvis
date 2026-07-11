@@ -295,3 +295,40 @@ describe("route - 不修改輸入引數（新增，任務卡明確要求）", ()
     expect(catalogEntry?.id).toBe("bridge");
   });
 });
+
+// ---------------------------------------------------------------------------
+// 情境九：FR-43——架構半開場保證系統脈絡圖（讀真實 assets 規則）
+//
+// 有別於上面的 mini fixture 案例，這一組刻意讀真實 assets/router-rules.json +
+// catalog.json：FR-43 規則是 T-19 的交付物本身，回歸鎖在出貨實檔上。
+// 「無脈絡圖才出、已有就不疊加」由引擎最少圖原則守（同 bridge 的 FR-10）；
+// 路由規則只把「進入架構半、尚無特定架構意圖」的訊號映到 c4-context。
+// ---------------------------------------------------------------------------
+
+const ASSETS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../assets",
+);
+const realCatalog: CatalogEntry[] = JSON.parse(
+  readFileSync(path.join(ASSETS_DIR, "catalog.json"), "utf-8"),
+);
+const realRules: Rule[] = JSON.parse(
+  readFileSync(path.join(ASSETS_DIR, "router-rules.json"), "utf-8"),
+);
+
+describe("route - FR-43 架構半開場保證 c4-context（真實 assets 規則）", () => {
+  it("arch_design + 一般意圖（unclear）→ c4-context", () => {
+    const result = route(signal("arch_design", "unclear", 0.8, 0.8, 0.8), realRules, realCatalog);
+    expect(result.primary.id).toBe("c4-context");
+    expect(result.alternatives).toEqual([]);
+  });
+
+  it("特定 arch_design 意圖仍先命中（FR-43 規則排其後）：data→er、structure→high-level-arch", () => {
+    expect(
+      route(signal("arch_design", "data", 0.8, 0.8, 0.8), realRules, realCatalog).primary.id,
+    ).toBe("er");
+    expect(
+      route(signal("arch_design", "structure", 0.8, 0.8, 0.8), realRules, realCatalog).primary.id,
+    ).toBe("high-level-arch");
+  });
+});

@@ -4,6 +4,14 @@
   "private": true,
   "type": "module",
   "description": "TypeScript 方法論核心：純邏輯層，可在 Node 環境跑測試，零 React 依賴（見 docs/devplan-app-v1/02-components.md §3）",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/sanitize": "./src/sanitize.ts",
+    "./src/dossier": "./src/dossier/index.ts",
+    "./src/validate": "./src/validate.ts",
+    "./src/engine": "./src/engine/index.ts"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run"

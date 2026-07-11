@@ -8,14 +8,19 @@
 // 或金鑰內容（ajv 預設錯誤訊息本就不嵌入資料值，只有 additionalProperties 額外
 // 補上多餘欄位「名稱」以利除錯，欄位名不是資料值）。
 //
-// schema 檔位置：assets/schemas/（兩形態共用資產，見 02-components.md §5），本檔
-// 用檔案系統直接讀取（Node 環境可跑，符合 T-13 對 packages/core 的要求；app 形態
-// 的打包方式留待該任務處理，不在本檔範圍）。
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+// schema 檔位置：assets/schemas/（兩形態共用資產，見 02-components.md §5）。載入方式
+// 是「靜態 JSON import」（T-17 審查 H3 改版）：六份 schema 在建置期就進入模組圖——
+// Vite（app 形態打包）、vitest（兩套件測試）與 tsc（resolveJsonModule）都原生支援，
+// 不再依賴 Node 的檔案系統 API，瀏覽器環境可直接執行；schema 壞掉會在建置或載入期
+// 立刻炸掉（比原本的執行期讀檔更早 fail-closed）。
 import Ajv2020 from "ajv/dist/2020.js";
 import type { ErrorObject, ValidateFunction } from "ajv";
+import sessionSchema from "../../../assets/schemas/session.schema.json";
+import cardSchema from "../../../assets/schemas/card.schema.json";
+import catalogSchema from "../../../assets/schemas/catalog.schema.json";
+import stageGuideSchema from "../../../assets/schemas/stage-guide.schema.json";
+import sceneDigestSchema from "../../../assets/schemas/scene-digest.schema.json";
+import skeletonDraftSchema from "../../../assets/schemas/skeleton-draft.schema.json";
 
 export type SchemaName =
   | "session"
@@ -46,10 +51,14 @@ function isKnownSchema(name: string): name is SchemaName {
   return (KNOWN_SCHEMAS as readonly string[]).includes(name);
 }
 
-const SCHEMA_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../assets/schemas",
-);
+const SCHEMA_SOURCES: Record<SchemaName, object> = {
+  session: sessionSchema,
+  card: cardSchema,
+  catalog: catalogSchema,
+  "stage-guide": stageGuideSchema,
+  "scene-digest": sceneDigestSchema,
+  "skeleton-draft": skeletonDraftSchema,
+};
 
 // strictRequired 關閉的理由與 tools/validate-schemas/validate-schemas.mjs 同一套（兩處
 // 行為必須一致）：card／catalog schema 用 if/then 表達條件必填時，required 的屬性名
@@ -67,16 +76,7 @@ function loadValidator(name: SchemaName): ValidateFunction {
   if (cached !== undefined) {
     return cached;
   }
-  const schemaPath = path.join(SCHEMA_DIR, `${name}.schema.json`);
-  let schema: object;
-  try {
-    schema = JSON.parse(readFileSync(schemaPath, "utf-8"));
-  } catch (err) {
-    throw new SchemaValidationError(
-      `schema 檔載入失敗 ${schemaPath}: ${(err as Error).message}`,
-    );
-  }
-  const validateFn = ajv.compile(schema);
+  const validateFn = ajv.compile(SCHEMA_SOURCES[name]);
   validators.set(name, validateFn);
   return validateFn;
 }

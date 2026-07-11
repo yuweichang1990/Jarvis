@@ -15,26 +15,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validate } from "./validate";
 import type { Phase } from "./router";
+import { StageGuideNotFoundError, type StageGuideDoc } from "./stageGuideCore";
 
-// goal 是這階段要釐清什麼；notGoals 是現在不要問不要做的事；referenceQuestions 是範例題庫
-// （few-shot 啟發兼保底來源）；hardRails 是必守鐵律；fallback 是退路描述。
-export interface StageGuideDoc {
-  stageId: string;
-  version?: string;
-  goal: string;
-  notGoals: string[];
-  referenceQuestions: string[];
-  hardRails: string[];
-  fallback: string;
-}
-
-// stage 不存在，或指定版本不存在（fail-closed，不拿舊 guide 湊合）。
-export class StageGuideNotFoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "StageGuideNotFoundError";
-  }
-}
+// 型別、錯誤類別與 fallbackQuestion 的定義移居 stageGuideCore.ts（零 Node 依賴，
+// 讓引擎與 app 打包不牽動 node:fs）；本檔 re-export 維持既有 import 路徑不變。
+export { fallbackQuestion, StageGuideNotFoundError } from "./stageGuideCore";
+export type { StageGuideDoc } from "./stageGuideCore";
 
 // 檔案存在但不合 stage-guide schema（fail-closed）；類別定義住 validate.ts，本檔 re-export
 // 維持既有 import 路徑一致，避免 packages/core/src/index.ts 的 `export *` barrel 檔對同名
@@ -138,14 +124,6 @@ function loadGuideFromDir(baseDir: string, stageId: string, version?: string): S
  */
 export async function loadGuide(stageId: Phase, version?: string): Promise<StageGuideDoc> {
   return loadGuideFromDir(STAGE_GUIDES_DIR, stageId, version);
-}
-
-/**
- * 回傳 guide 的第一條 referenceQuestions，作為 FR-2 的 fail-closed 保底問句。
- * 純函式，不碰檔案系統，不判斷現在是哪個階段。
- */
-export function fallbackQuestion(guide: StageGuideDoc): string {
-  return guide.referenceQuestions[0]!;
 }
 
 // 供測試注入自訂 baseDir（見 test/stageGuide.test.ts 的版本選擇與 schema 失敗案例）；

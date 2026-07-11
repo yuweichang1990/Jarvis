@@ -121,6 +121,32 @@ describe("validate - card（if/then：value 卡必填 status，FR-26）", () => 
   it("非 value 型卡不受 if/then 牽制，可省略 status", () => {
     expect(() => validate({ type: "flow", title: "使用者流程" }, "card")).not.toThrow();
   });
+
+  // FR-34／FR-35：兩個新選填欄位（howToVerify 屬 value 卡、doneLooksLike 屬 flow 卡）
+  it("正例：value 卡帶 howToVerify（FR-34）通過", () => {
+    expect(() =>
+      validate(
+        { type: "value", title: "看得到花費就會省錢", status: "assumption", howToVerify: "先問太太上次想省錢缺什麼" },
+        "card",
+      ),
+    ).not.toThrow();
+  });
+
+  it("正例：flow 卡帶 doneLooksLike（FR-35）通過", () => {
+    expect(() =>
+      validate({ type: "flow", title: "三秒記完一筆", doneLooksLike: "超市結完帳走到停車場前記完" }, "card"),
+    ).not.toThrow();
+  });
+
+  it("向後相容：不帶新欄位的舊卡片照樣通過新 card schema", () => {
+    expect(() => validate({ type: "value", title: "舊卡片", status: "validated" }, "card")).not.toThrow();
+  });
+
+  it("additionalProperties 仍生效：加兩個選填欄位不等於放行任意欄位", () => {
+    expect(() => validate({ type: "flow", title: "T", bogusField: "x" }, "card")).toThrow(
+      SchemaValidationError,
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
