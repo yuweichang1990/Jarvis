@@ -339,7 +339,7 @@ app 形態多出兩個不可信輸入口，都收進不變式 9 的守備範圍�
 | id | 名稱 | half | 主 phase | 呈現法 | 忠實度 | 種子 | 建置階段 |
 |---|---|---|---|---|---|---|---|
 | `bridge` | 開場橋接圖 | intent | intent_open | flowchart | 近似 | 無 | **P0** |
-| `journey` | 使用者旅程圖 | intent | intent_clarify | journey | native | 無 | P1 |
+| `journey` | 使用者旅程圖 | intent | intent_clarify | journey | 近似 | 無 | P1 |
 | `impact-map` | 影響地圖 | intent | intent_clarify | flowchart/mindmap | 近似 | 無 | P1 |
 | `use-case` | 使用案例圖 | intent | intent_clarify | flowchart | 近似 | 無 | P1 |
 | `story-map` | 使用者故事地圖 | intent | capability_split | table/flowchart | 近似 | 無 | P1 |
@@ -365,6 +365,7 @@ app 形態多出兩個不可信輸入口，都收進不變式 9 的守備範圍�
 **每張近似圖都要附一句 `approxNote`（必填；漏了就視為沒通過驗收，見 ADR-3）。以下是各圖該填的內容：**
 
 - `bridge`：無原生橋接圖型別，以 4 欄 flowchart 近似
+- `journey`：journey 不在 mermaid-to-excalidraw 原生可轉的五型（flowchart／sequence／class／state／ER）內，AI 起草改走 skeleton 直出
 - `impact-map`：Mermaid 無原生 Impact Map 型別
 - `use-case`：Mermaid 無原生 Use Case 型別
 - `story-map`：無原生 Story Map 型別，以表格近似
@@ -373,13 +374,13 @@ app 形態多出兩個不可信輸入口，都收進不變式 9 的守備範圍�
 - `c4-container`／`c4-context`／`c4-component`：Mermaid 無原生 C4，以 flowchart 近似
 - `deployment`／`network`／`ha`／`scalability`：Mermaid 無對應原生型別，以 flowchart 分群近似
 
-（原生圖不需要填 `approxNote`；只有 `journey` 例外——它雖是原生型別，仍要補一句說明它只有單一情緒軸。）
+（原生圖不需要填 `approxNote`。注意 `journey` 依 ADR-12 新判準已重標為近似，故也在上面的 `approxNote` 清單內；詳見下方「判準沿革」。）
 
-**Mermaid 原生就能忠實畫出來的，只有這 6 種**：`sequenceDiagram`、`erDiagram`、`stateDiagram-v2`、`classDiagram`、`journey`、`flowchart`。其中 `journey` 比較特別：它雖然是原生型別，但 Mermaid 的版本只有一條「情緒高低」的軸，比真正的使用者旅程圖少了一些維度；所以它仍算原生，只是畫出來後要在說明文字補一句，提醒讀者它只呈現了單一情緒軸。
+**mermaid-to-excalidraw 能原生轉入畫布成為可編輯元素的，只有這 5 種**（ADR-12 判準）：`flowchart`、`sequenceDiagram`、`classDiagram`、`stateDiagram-v2`、`erDiagram`。`journey` 雖是 Mermaid 原生型別，但不在這五種之列，依新判準標為近似——AI 起草改走 skeleton 直出，並附一句 `approxNote`（既有「只有單一情緒軸」的說明可併入）。
 
 `flowchart` 有雙重身分，要講清楚：當使用者**本來要的就是流程／結構這類盒線圖**時，它算原生（例如架構總覽、資料流、元件、依賴、請求流）；當它**頂替沒有原生型別的圖**時，就算近似（例如 C4 的 C1–C3、影響地圖、使用案例、故事地圖、部署等；其中 `c4-code` 用的是 `classDiagram`，所以算原生）。`mindmap` 與 `table` 則一律當成近似的呈現法。凡是標為近似的圖，都必須附上面那段 `approxNote`；要是漏了這句註記，這張圖就視為沒有通過驗收（見 ADR-3）。
 
-> **判準更新（2026-07-10 加註，ADR-12）**：上面「只有這 6 種」的判準已被取代。圖的正本改為 Excalidraw 場景 JSON 之後，「原生／近似」看的不再是「Mermaid 畫不畫得準」，而是「AI 的 Mermaid 草稿能不能原生轉入畫布成為可編輯元素」——mermaid-to-excalidraw 能原生轉的只有**五種**：`flowchart`、`sequenceDiagram`、`classDiagram`、`stateDiagram-v2`、`erDiagram`。`journey` 不在五種之列，依新判準**重標為近似**（`approxNote` 照舊必填，內容可沿用「只有單一情緒軸」的既有說明）；五種之外的圖型由 AI 走 skeleton 直出（必附 `approxNote`），驗證不過就 fail-closed 改貼文字表格（保底鏈權威句在 ADR-12）。ADR-3 已被 ADR-12 修訂（「近似圖必附一句安靜的 `approxNote`」規則本身不變，變的是判準）；`catalog.json` 與 `catalog.schema.json` 的 fidelity／approxNote 重算列入任務卡 T-19——重算完成前，上表「忠實度」欄仍是舊判準的值，僅供追溯，新舊衝突以本加註為準。
+> **判準沿革（2026-07-10，ADR-12；T-19 已收尾）**：舊判準看「Mermaid 畫不畫得準」（原生 6 種、`journey` 屬原生）；圖的正本改為 Excalidraw 場景 JSON 之後，新判準改看「AI 的 Mermaid 草稿能不能被 mermaid-to-excalidraw 原生轉入畫布成為可編輯元素」，也就是上面那 **5 種**。依新判準 `journey` **重標為近似**（`approxNote` 照舊必填，內容可沿用「只有單一情緒軸」的既有說明）；五種之外的圖型由 AI 走 skeleton 直出（必附 `approxNote`），驗證不過就 fail-closed 改貼文字表格（保底鏈權威句在 ADR-12）。ADR-3 已被 ADR-12 修訂（「近似圖必附一句安靜的 `approxNote`」規則本身不變，變的是判準）。`catalog.json` 與 `catalog.schema.json` 的 fidelity／approxNote 重算已於 2026-07-10（T-19）完成——上表「忠實度」欄與上方 `approxNote` 清單已同步為新判準的值（`journey` 重標為近似）。
 
 ## 8.8 資料模型怎麼落地、怎麼確保
 

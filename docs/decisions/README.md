@@ -29,3 +29,7 @@
 | 2026-07-04 | 授權定為 MIT；冷啟動前五建議＋安全修繕全數執行、spec 漂移補帳 | [2026-07-04-license-and-onboarding.md](2026-07-04-license-and-onboarding.md) |
 | 2026-07-10 | 流程缺口總檢 27 條拍板：現在補 13、v1 後補 7、明確不補 7 | [2026-07-10-process-gap-rulings.md](2026-07-10-process-gap-rulings.md) |
 | 2026-07-10 | ADR-12、13、14 整包拍板；ADR-12 全形態一步到位、FR-19 機制升必、六項連帶表態 | [2026-07-10-adr-12-13-14-ratification.md](2026-07-10-adr-12-13-14-ratification.md) |
+| 2026-07-10 | ApiClient 用量介面補快取寫入計費欄位（審查追補，主 agent 裁決、待擁有者知悉） | [2026-07-10-apiclient-cache-write-billing.md](2026-07-10-apiclient-cache-write-billing.md) |
+| 2026-07-10 | session schema 圖條目 v1/v2 並收＋lastSceneDigest 存放欄（審查追補，主 agent 裁決、待擁有者知悉） | [2026-07-10-session-schema-diagrams-v2.md](2026-07-10-session-schema-diagrams-v2.md) |
+| 2026-07-10 | report_signals 補 tension／challengeAnswered 欄位，補完 app 形態質詰生命週期（審查追補，主 agent 裁決、待擁有者知悉） | [2026-07-10-report-signals-tension.md](2026-07-10-report-signals-tension.md) |
+| 2026-07-11 | 三平台指示：支援 Windows／Android／iOS、共用部分抽平台移植層、Android 提前、Windows 殼另立 ADR-15 | [2026-07-11-three-platform-mandate.md](2026-07-11-three-platform-mandate.md) |

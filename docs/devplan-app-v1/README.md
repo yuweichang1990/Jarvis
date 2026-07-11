@@ -25,10 +25,14 @@
 - **本開發文件包（devplan-app-v1）**已寫完，也就是你現在讀的這包。
 - **三份 ADR（ADR-12 場景 JSON 真相源、ADR-13 獨立 app 加 BYOK、ADR-14 畫布採用 Excalidraw）已於 2026-07-10 正式拍板**（T-01 完成），含 ADR-12 適用範圍「全形態一步到位」、FR-19 優先級拆分等連帶裁決；拍板紀錄見 [decisions](../decisions/2026-07-10-adr-12-13-14-ratification.md)，詳細狀態見 [01-goals 第 9 章](./01-goals.md)。
 
-**尚未完成的部分：**
+**已完成（2026-07-10～11 更新）：**
 
-- 拍板後的結論**尚未回寫進 `spec/`**（T-02 待做）。repo 的最高規則是「spec/ 是唯一權威」，所以回寫排在任務清單的 Wave 0，先於所有實作。
-- **app 的程式碼尚未動工，目前是 0 行**。monorepo 的 packages/ 目錄都還不存在，要靠 Wave 0 的腳手架任務建立。
+- **spec/ 回寫完成**（T-02），「spec/ 是唯一權威」常態已恢復。
+- **機器側全部任務卡收工**：monorepo 三套件落地，方法論核心移植（core 378 條測試）、對話引擎、SceneBridge、卷宗落盤、KeyVault、全部 UI 元件、語音、遷移、app 組裝層與 12 條 Playwright e2e 全綠（app 374、arch 43、e2e 19、pytest 583）。每張卡都經 code-reviewer（安全面另加 security-reviewer）審查並修畢 CRITICAL/HIGH。進度細節見 [status/ 快照](./status/)與 06-tasks 各卡驗收證據。
+
+**尚未完成的部分（全部需要產品擁有者或真機）：**
+
+- 真機鏈（裝機、Pencil 六判準、WKWebView 煙霧、語音驗收）、發版行政、golden set 真模型比對、TestFlight 與自我狗糧——逐項步驟見 [owner-checklist.md](./owner-checklist.md)。
 
 **既有資產（續用，不重寫）：**
 

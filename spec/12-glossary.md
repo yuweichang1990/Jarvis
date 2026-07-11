@@ -58,7 +58,7 @@
 | 循序圖／時序圖 | Sequence Diagram | Mermaid 原生型別，畫得準 |
 | 實體關係圖 | ER Diagram | Mermaid 原生型別，畫得準 |
 | 狀態機圖 | State Machine | Mermaid 原生型別（stateDiagram-v2），畫得準 |
-| 使用者旅程圖 | User Journey Map | Mermaid 原生型別（journey），但只有單一情緒軸 |
+| 使用者旅程圖 | User Journey Map | 近似（journey 不在 mermaid-to-excalidraw 可轉五型內，改走 skeleton 直出；原生型別本身也僅單一情緒軸） |
 | 使用者流程圖 | User Flow | flowchart 呈現 |
 | 影響地圖 | Impact Mapping | 近似（無原生型別） |
 | 使用案例圖 | Use Case Diagram | 近似 |
@@ -68,4 +68,4 @@
 | 架構決策紀錄 | ADR | 見第 9 章 |
 | arc42 | arc42 | 本 spec 採用的 12 章架構文件模板 |
 
-> **2026-07-10 註記（ADR-12 修訂 ADR-3）**：上表的「native／近似」備註沿用舊判準（Mermaid 原生 6 種）。新判準是「mermaid-to-excalidraw 可轉的五種圖型」（flowchart、sequence、class、state、ER）；使用旅程圖（journey）依新判準重標為近似，逐張重算列入 T-19，完成後以 `catalog.json` 為準。
+> **2026-07-10 註記（ADR-12 修訂 ADR-3，T-19 已收尾）**：判準已從舊的「Mermaid 原生 6 種」改為「mermaid-to-excalidraw 可原生轉入畫布的五種圖型」（flowchart、sequence、class、state、ER）。使用旅程圖（journey）不在五種之列，依新判準重標為近似，上表該列已同步；逐張重算已於 2026-07-10（T-19）完成，以 `catalog.json` 為準。

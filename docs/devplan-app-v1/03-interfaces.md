@@ -225,6 +225,8 @@ function commitPlan(plan: DossierWritePlan): Promise<{ written: string[] }>;
 
 前置條件：`commitPlan` 之前必先跑 `validatePlan` 且結果為空。後置條件：兩階段 fail-closed——要嘛全部落盤、要嘛一個檔案都不動，絕不落半套；場景檔落盤前做規範化序列化（鍵排序、固定縮排、剝離 updated、固定 versionNonce、濾掉 isDeleted 元素）。錯誤行為：驗證錯誤原樣回報給引擎，由對話明講「這步沒記成」；檔案系統寫入失敗同樣整批視為未寫，提示使用者重試。
 
+> T-18 審查追補（2026-07-10）：`plan.diagrams` 是「全量累積集」——這份卷宗至今的所有圖，不是本輪的新增增量。`.design/diagrams.json` 與 README 圖表清單都直接把它當完整清單渲染，落盤層不再讀盤合併舊條目；圖清單的累積由引擎的 `SessionState.diagrams` 維護（原 `dossier.py` 讀盤累積的職責，純函式化後上移到引擎）。
+
 ## 4. app 模組介面（packages/app/）
 
 ### 4.1 場景協作層 SceneBridge（packages/app/src/scene-bridge/）
@@ -271,7 +273,8 @@ interface StreamRequest {
 interface StreamEvent {
   kind: "text_delta" | "tool_call" | "usage" | "done" | "error";
   textDelta?: string; toolCall?: { name: string; input: unknown };
-  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number };
+  // cacheCreationTokens＝快取寫入量，計費為輸入牌價的 1.25 倍（2026-07-10 審查追補，見 docs/decisions/2026-07-10-apiclient-cache-write-billing.md）
 }
 // 發出一次 SSE 串流呼叫。工具呼叫的入參以 input JSON delta 增量拼裝，拼完才吐一個 tool_call 事件。
 // 任何網路或 API 失敗吐 error 事件後結束，絕不自動重試（護欄一）——重試一律由人按鍵再呼叫一次。
@@ -321,7 +324,7 @@ function isAvailable(): Promise<boolean>;
 
 **掛載規則（宣告式，違反即為 bug）**：系統必須在**每一輪**掛上 `report_signals` 且要求模型必呼叫；系統必須**只在起草輪**掛上 `emit_diagram`，且該輪提示只含 router 已選定那一張圖的 diagram-guide——模型自始至終沒有機會選圖（ADR-1）。
 
-`report_signals` 的輸入 schema（與 session schema 的三件套一致，過 `validate(x, "session")`）：
+`report_signals` 的輸入 schema。三件套與 session schema 一致，由引擎剝離傳輸層選填欄後過 `validate(x, "session")`；`tension` 與 `challengeAnswered` 是質詰生命週期的傳輸層選填欄（2026-07-10 審查追補，見 docs/decisions/2026-07-10-report-signals-tension.md）——模型每輪自報張力、決定性閘門（ChallengeGate）拍板是否放行，statement 只寫入 session 的 challenges、不回餵提示原文：
 
 ```json
 {
@@ -334,7 +337,10 @@ function isAvailable(): Promise<boolean>;
       "phase": { "enum": ["intent_open", "intent_clarify", "capability_split", "arch_design", "arch_drilldown", "ops"] },
       "intentCategory": { "enum": ["who_or_pain", "user_flow", "business_value", "capability", "structure", "interaction", "data", "lifecycle", "dependency", "ops_concern", "unclear"] },
       "axisMaturity": { "type": "object", "additionalProperties": false, "required": ["problemAndAudience", "userFlow", "businessValue"],
-        "properties": { "problemAndAudience": { "type": "number", "minimum": 0, "maximum": 1 }, "userFlow": { "type": "number", "minimum": 0, "maximum": 1 }, "businessValue": { "type": "number", "minimum": 0, "maximum": 1 } } }
+        "properties": { "problemAndAudience": { "type": "number", "minimum": 0, "maximum": 1 }, "userFlow": { "type": "number", "minimum": 0, "maximum": 1 }, "businessValue": { "type": "number", "minimum": 0, "maximum": 1 } } },
+      "tension": { "type": "object", "description": "選填：本輪感知到的使用者自相矛盾或風險點（2026-07-10 審查追補，見 docs/decisions/2026-07-10-report-signals-tension.md）", "additionalProperties": false, "required": ["severity", "statement"],
+        "properties": { "severity": { "enum": ["low", "medium", "high"] }, "statement": { "type": "string", "minLength": 1, "maxLength": 200 } } },
+      "challengeAnswered": { "type": "boolean", "description": "選填：上一條已發出的質詰，使用者這輪是否有正面回應" }
     }
   }
 }
