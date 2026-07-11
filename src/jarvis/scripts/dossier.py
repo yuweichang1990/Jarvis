@@ -411,11 +411,20 @@ def _render_intent_md(
             if body:
                 line += f"：{body}"
 
-            # 價值卡：加「（狀態：假設｜已驗證）」
+            # 價值卡：加「（狀態：假設｜已驗證）」，選填再加「（怎麼驗：...）」（FR-34）
             if card_type == "value":
                 status_key = card.get("status", "assumption")
                 label = _STATUS_LABELS.get(status_key, status_key)
                 line += f"（狀態：{label}）"
+                how_to_verify = card.get("howToVerify")
+                if how_to_verify:
+                    line += f"（怎麼驗：{how_to_verify}）"
+
+            # 流程卡：選填加「（成了的樣子：...）」——承載能力塊的驗收錨點（FR-35）
+            if card_type == "flow":
+                done_looks_like = card.get("doneLooksLike")
+                if done_looks_like:
+                    line += f"（成了的樣子：{done_looks_like}）"
 
             # unresolvedFields：加「（待釐清：欄位1、欄位2）」
             unresolved: list[str] = card.get("unresolvedFields", [])

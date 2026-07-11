@@ -11,6 +11,11 @@ TDD 順序：先紅（此檔案先寫）→ 再綠（實作 check_dossier.py）�
   - 待釐清缺落盤 → D4
   - 質詰缺列 → D5
   - 各規則純函式單測
+
+註：fixtures/checker/catalog-mini.json 是驗「檢查器邏輯」的最小樣本，其 journey
+條目仍標 fidelity=native（舊判準）是**刻意保留**——這些測試驗的是卷宗一致性
+規則，不驗圖型分類正確性；journey 依 ADR-12／T-19 重標為 approximate 只落在
+真實 assets/catalog.json，由 tests/test_catalog.py 鎖住，與此 mini fixture 無關。
 """
 from __future__ import annotations
 

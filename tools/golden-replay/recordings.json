@@ -1,0 +1,57 @@
+{
+  "description": "離線重放的預錄回應（家庭記帳五輪，tests/dialogues/03-family-budget.md）。這些值用來驗證重放管線本身的正確性（輪數、比對數學、容差判定），不是模型的真實輸出；真模型比對用 --live 跑。",
+  "turns": [
+    {
+      "reply": "聽起來你已經有個方向了。不過先讓我搞懂一件事：你想解決的是什麼困擾？",
+      "signal": {
+        "phase": "intent_open",
+        "intentCategory": "unclear",
+        "axisMaturity": { "problemAndAudience": 0.2, "userFlow": 0.1, "businessValue": 0.1 }
+      }
+    },
+    {
+      "reply": "原來是月底對不出錢的困擾，記下來了。裝過的三個都沒撐過兩週，最後是卡在哪一步？",
+      "signal": {
+        "phase": "intent_clarify",
+        "intentCategory": "who_or_pain",
+        "axisMaturity": { "problemAndAudience": 0.5, "userFlow": 0.2, "businessValue": 0.2 }
+      }
+    },
+    {
+      "reply": "手動輸入太麻煩、兩個人各記各的對不起來——這兩個痛我都記下來了。平常一筆花費是怎麼發生的，帶我走一遍好嗎？",
+      "signal": {
+        "phase": "intent_clarify",
+        "intentCategory": "who_or_pain",
+        "axisMaturity": { "problemAndAudience": 0.7, "userFlow": 0.4, "businessValue": 0.3 }
+      }
+    },
+    {
+      "reply": "兩個人共用、幾乎不用動手、月底自動給全貌——記下來了。月底那張全貌，你們最想先看到的是什麼？",
+      "signal": {
+        "phase": "intent_clarify",
+        "intentCategory": "user_flow",
+        "axisMaturity": { "problemAndAudience": 0.8, "userFlow": 0.7, "businessValue": 0.4 }
+      }
+    },
+    {
+      "reply": "每個月少吵一次，就值得做——這個價值我記下來了，也標上「假設」等實際用起來驗證。",
+      "signal": {
+        "phase": "intent_clarify",
+        "intentCategory": "user_flow",
+        "axisMaturity": { "problemAndAudience": 0.8, "userFlow": 0.75, "businessValue": 0.7 }
+      },
+      "draft": {
+        "format": "skeleton",
+        "title": "使用者旅程圖",
+        "approxNote": "journey 不在 mermaid-to-excalidraw 原生可轉的五型內，AI 起草改走 skeleton 直出",
+        "elements": [
+          { "semanticKey": "journey/notice", "type": "rectangle", "label": "月底發現對不出帳" },
+          { "semanticKey": "journey/record", "type": "rectangle", "label": "買完東西隨手記一筆" },
+          { "semanticKey": "journey/report", "type": "rectangle", "label": "月底自動看到全貌" },
+          { "semanticKey": "journey/flow1", "type": "arrow", "start": { "semanticKey": "journey/notice" }, "end": { "semanticKey": "journey/record" } },
+          { "semanticKey": "journey/flow2", "type": "arrow", "start": { "semanticKey": "journey/record" }, "end": { "semanticKey": "journey/report" } }
+        ]
+      }
+    }
+  ]
+}

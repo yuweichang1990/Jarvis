@@ -132,6 +132,32 @@ class TestCardSchemaValidation:
         result = validate(card, "card")
         assert result["unresolvedFields"] == ["年齡層", "地理範圍"]
 
+    def test_value_card_accepts_how_to_verify(self):
+        """FR-34：價值卡接受選填 howToVerify（一句白話的最小檢驗方式）。"""
+        card = {
+            "type": "value",
+            "title": "看得到花費就會省錢",
+            "status": "assumption",
+            "howToVerify": "先問太太上次想省錢時缺的是不是『看到數字』",
+        }
+        result = validate(card, "card")
+        assert result["howToVerify"] == "先問太太上次想省錢時缺的是不是『看到數字』"
+
+    def test_flow_card_accepts_done_looks_like(self):
+        """FR-35：承載能力塊的流程卡接受選填 doneLooksLike（一行白話的驗收錨點）。"""
+        card = {
+            "type": "flow",
+            "title": "三秒記完一筆",
+            "doneLooksLike": "超市結完帳，走到停車場之前記完",
+        }
+        result = validate(card, "card")
+        assert result["doneLooksLike"] == "超市結完帳，走到停車場之前記完"
+
+    def test_old_card_without_new_fields_still_passes(self):
+        """向後相容：不帶 howToVerify／doneLooksLike 的舊卡片照樣通過新 card schema。"""
+        card = {"type": "value", "title": "舊卡片", "status": "validated"}
+        assert validate(card, "card") == card
+
 
 # ---------------------------------------------------------------------------
 # 2. unresolvedFields → intent.md 出現「待釐清」字樣與欄位名
@@ -682,3 +708,46 @@ class TestBackwardCompatibility:
         assert (dossier_dir / "intent.md").exists(), "intent.md 應已寫入"
         assert (dossier_dir / "README.md").exists(), "README.md 應已生成"
         assert result["readme_entries"] == 1
+
+
+# ---------------------------------------------------------------------------
+# FR-34／FR-35：兩個新選填欄位落盤到 intent.md 的渲染（Python 技能形態同步，T-19）
+# ---------------------------------------------------------------------------
+
+class TestNewOptionalFieldRendering:
+    """value 卡的 howToVerify 與 flow 卡的 doneLooksLike 渲染進 intent.md。"""
+
+    def test_value_card_how_to_verify_rendered(self, tmp_path):
+        """value 卡的 howToVerify 以「（怎麼驗：...）」渲染進 intent.md（FR-34）。"""
+        dossier_dir = tmp_path / "dossier"
+        update = {
+            "intent_md": "## 意圖概述\n\n全家記帳 App。",
+            "cards": [
+                {
+                    "type": "value",
+                    "title": "看得到花費就會省錢",
+                    "status": "assumption",
+                    "howToVerify": "先問太太上次想省錢缺的是不是看到數字",
+                }
+            ],
+        }
+        write_dossier(dossier_dir, update)
+        content = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert "怎麼驗：先問太太上次想省錢缺的是不是看到數字" in content
+
+    def test_flow_card_done_looks_like_rendered(self, tmp_path):
+        """flow 卡的 doneLooksLike 以「（成了的樣子：...）」渲染進 intent.md（FR-35）。"""
+        dossier_dir = tmp_path / "dossier"
+        update = {
+            "intent_md": "## 意圖概述\n\n全家記帳 App。",
+            "cards": [
+                {
+                    "type": "flow",
+                    "title": "三秒記完一筆",
+                    "doneLooksLike": "超市結完帳走到停車場前記完",
+                }
+            ],
+        }
+        write_dossier(dossier_dir, update)
+        content = (dossier_dir / "intent.md").read_text(encoding="utf-8")
+        assert "成了的樣子：超市結完帳走到停車場前記完" in content

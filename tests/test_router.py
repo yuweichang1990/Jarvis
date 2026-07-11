@@ -12,6 +12,11 @@
 - 無命中 → NoRouteError
 - 規則引用不存在的 id → RouterRuleError
 - CLI：命中 exit 0、無命中 exit 3、phase 非法 exit 2
+
+註：fixtures/router/catalog.json 的 journey 條目仍標 fidelity=native（舊判準）是
+刻意保留——路由測試驗的是「查表選圖」邏輯、不讀 fidelity；journey 依 ADR-12／
+T-19 重標為 approximate 只落在真實 assets/catalog.json，由 tests/test_catalog.py
+鎖住。真實規則的 FR-43 命中案例見本檔末的 TestFR43ArchContextGuarantee。
 """
 from __future__ import annotations
 
@@ -301,3 +306,54 @@ class TestCLI:
         assert "--signal-file" in proc.stdout
         # 指向完整欄位定義
         assert "session.schema.json" in proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# 情境八：FR-43——架構半開場保證系統脈絡圖（用真實 assets 規則）
+#
+# 與其他情境不同，這一組讀真實 assets/router-rules.json + catalog.json，因為
+# FR-43 規則是 T-19 的交付物本身，回歸要鎖在出貨的實檔上（不是 mini fixture）。
+# 「無脈絡圖才出、已有就不疊加」由引擎的最少圖原則守（同 bridge 的 FR-10）；
+# 路由規則只負責把「進入架構半、尚無特定架構意圖」的訊號映到 c4-context。
+# ---------------------------------------------------------------------------
+
+
+class TestFR43ArchContextGuarantee:
+    """FR-43：arch_design 一般意圖 → c4-context；特定意圖規則排在其前仍先命中。"""
+
+    @staticmethod
+    def _real() -> tuple[list, tuple]:
+        from router import (
+            _DEFAULT_CATALOG_PATH,
+            _DEFAULT_RULES_PATH,
+            load_catalog_from_file,
+            load_rules_from_file,
+        )
+
+        return (
+            load_rules_from_file(_DEFAULT_RULES_PATH),
+            load_catalog_from_file(_DEFAULT_CATALOG_PATH),
+        )
+
+    def test_arch_design_general_intent_routes_to_c4_context(self) -> None:
+        rules, catalog = self._real()
+        sig = _signal("arch_design", "unclear", paa=0.8, uf=0.8, bv=0.8)
+        result = route(sig, rules, catalog)
+        assert result["primary"]["id"] == "c4-context"
+        assert result["alternatives"] == []
+
+    def test_specific_arch_design_rules_still_win(self) -> None:
+        """FR-43 規則排在特定 arch_design 規則之後：具體意圖仍先命中，不被遮蔽。"""
+        rules, catalog = self._real()
+        assert (
+            route(_signal("arch_design", "data", 0.8, 0.8, 0.8), rules, catalog)[
+                "primary"
+            ]["id"]
+            == "er"
+        )
+        assert (
+            route(_signal("arch_design", "structure", 0.8, 0.8, 0.8), rules, catalog)[
+                "primary"
+            ]["id"]
+            == "high-level-arch"
+        )

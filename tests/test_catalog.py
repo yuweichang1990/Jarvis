@@ -12,9 +12,10 @@ from pathlib import Path
 # conftest 已注入 sys.path，直接 import 即可
 from lib.catalog import CatalogLookupError, get_entry, load_catalog
 
-# 原生型別允許清單（spec §8.7：只有這 6 種能忠實畫出來）
+# 原生型別允許清單（ADR-12：只有 mermaid-to-excalidraw 可原生轉入畫布成為
+# 可編輯元素的這 5 種能標 native；journey 依新判準已移出，改標 approximate）
 NATIVE_TYPES = frozenset(
-    ["sequenceDiagram", "erDiagram", "stateDiagram-v2", "classDiagram", "journey", "flowchart"]
+    ["sequenceDiagram", "erDiagram", "stateDiagram-v2", "classDiagram", "flowchart"]
 )
 # mindmap 與 table 一律是近似呈現法，絕不可以是 native
 NEVER_NATIVE_TYPES = frozenset(["mindmap", "table"])
@@ -81,12 +82,18 @@ def test_approximate_entries_have_nonempty_approxNote(catalog: tuple[dict, ...])
     assert not violations, f"以下近似圖缺 approxNote：{violations}"
 
 
-def test_journey_has_approxNote(catalog: tuple[dict, ...]) -> None:
-    """journey 雖是 native，仍需附單一情緒軸說明（spec §8.7 唯一例外）。"""
+def test_journey_is_approximate_with_approxNote(catalog: tuple[dict, ...]) -> None:
+    """journey 依 ADR-12 新判準重標為 approximate——它不在 mermaid-to-excalidraw
+    可原生轉入畫布的五型內，AI 起草改走 skeleton 直出。正面斷言鎖住判準（防未來
+    回退成 native），且近似圖 approxNote 必填。
+    """
     journey_entry = next((e for e in catalog if e["id"] == "journey"), None)
     assert journey_entry is not None, "catalog 中找不到 id=journey 的條目"
+    assert journey_entry["fidelity"] == "approximate", (
+        "journey 依 ADR-12 應為 approximate（不在可原生轉入畫布的五型內）"
+    )
     note = journey_entry.get("approxNote", "").strip()
-    assert note, "journey 的 approxNote 不得為空（需說明單一情緒軸限制）"
+    assert note, "journey 的 approxNote 不得為空（近似圖必附）"
 
 
 # ── 建置階段（priority）測試 ──────────────────────────────────────────────────
