@@ -15,7 +15,15 @@
       "items": { "type": "string" },
       "description": "未問清的欄位，落盤時標「待釐清」"
     },
-    "status": { "enum": ["assumption", "validated"] }
+    "status": { "enum": ["assumption", "validated"] },
+    "howToVerify": {
+      "type": "string",
+      "description": "FR-34：一句白話的最小檢驗方式，價值假設卡（type=value）選填；收場時「還缺什麼」優先列出尚未驗證且風險最高的假設"
+    },
+    "doneLooksLike": {
+      "type": "string",
+      "description": "FR-35：一行白話的驗收錨點，承載能力塊的流程卡選填（type=flow，capability_split 階段落盤）；維持白話、不強迫量化"
+    }
   },
   "if": { "properties": { "type": { "const": "value" } }, "required": ["type"] },
   "then": { "required": ["status"] }

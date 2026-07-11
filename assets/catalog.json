@@ -16,8 +16,8 @@
     "half": "intent",
     "phase": "intent_clarify",
     "mermaidType": "journey",
-    "fidelity": "native",
-    "approxNote": "Mermaid journey 原生型別僅單一情緒軸，維度較完整旅程圖少",
+    "fidelity": "approximate",
+    "approxNote": "journey 不在 mermaid-to-excalidraw 原生可轉的五型（flowchart／sequence／class／state／ER）內，AI 起草改走 skeleton 直出",
     "seed": "none",
     "priority": "P1"
   },

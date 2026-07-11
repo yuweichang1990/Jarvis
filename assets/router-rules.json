@@ -55,6 +55,11 @@
     "alternatives": ["component"]
   },
   {
+    "when": {"phase": "arch_design"},
+    "primary": "c4-context",
+    "alternatives": []
+  },
+  {
     "when": {"phase": "arch_drilldown", "intentCategory": ["structure"]},
     "primary": "c4-container",
     "alternatives": ["c4-context", "c4-component"]

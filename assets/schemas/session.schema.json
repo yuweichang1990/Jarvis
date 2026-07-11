@@ -42,11 +42,21 @@
     },
     "diagrams": {
       "type": "array",
-      "items": { "$ref": "#/$defs/diagramInstance" }
+      "description": "兩形並收（2026-07-10 T-15 追加）：v1 舊形（diagramInstance，技能形態既有卷宗）與 v2 新形（diagramEntryV2，ADR-12 場景真相源的 DiagramEntry）。單向遷移期間兩形共存，v2 為新寫入的正典。",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/diagramInstance" },
+          { "$ref": "#/$defs/diagramEntryV2" }
+        ]
+      }
     },
     "challenges": {
       "type": "array",
       "items": { "$ref": "#/$defs/challenge" }
+    },
+    "lastSceneDigest": {
+      "type": "object",
+      "description": "上一輪場景摘要快照（03-interfaces §2 新增欄位，供 diffScene 跨輪比對）。信任假設：形狀由 scene-digest.schema.json 為權威、由 ScenePort（SceneBridge.readScene）驗過後傳入，session 驗證不重驗。"
     }
   },
   "$defs": {
@@ -83,7 +93,15 @@
           "items": { "type": "string" },
           "description": "未問清的欄位，落盤時標「待釐清」"
         },
-        "status": { "enum": ["assumption", "validated"] }
+        "status": { "enum": ["assumption", "validated"] },
+        "howToVerify": {
+          "type": "string",
+          "description": "FR-34：一句白話的最小檢驗方式，價值假設卡（type=value）選填；收場時「還缺什麼」優先列出尚未驗證且風險最高的假設"
+        },
+        "doneLooksLike": {
+          "type": "string",
+          "description": "FR-35：一行白話的驗收錨點，承載能力塊的流程卡選填（type=flow，capability_split 階段落盤）；維持白話、不強迫量化"
+        }
       },
       "if": { "properties": { "type": { "const": "value" } }, "required": ["type"] },
       "then": { "required": ["status"] }
@@ -99,6 +117,28 @@
           "description": "RenderState（spec 未列舉，實作定為三態）",
           "enum": ["pending", "rendered", "failed"]
         }
+      }
+    },
+    "diagramEntryV2": {
+      "type": "object",
+      "description": "ADR-12 資料模型 v2 的 DiagramEntry（spec/08 §8.9）：sceneFile 是編輯真相源，exports 是同步重出的可讀物，mermaidDraft 僅供追溯，approxNote 是近似圖必填的出生紀錄。",
+      "required": ["catalogId", "name", "sceneFile", "exports"],
+      "additionalProperties": false,
+      "properties": {
+        "catalogId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "sceneFile": { "type": "string", "minLength": 1 },
+        "exports": {
+          "type": "object",
+          "required": ["svg"],
+          "additionalProperties": false,
+          "properties": {
+            "svg": { "type": "string", "minLength": 1 },
+            "png": { "type": "string", "minLength": 1 }
+          }
+        },
+        "mermaidDraft": { "type": "string" },
+        "approxNote": { "type": "string", "minLength": 1 }
       }
     },
     "challenge": {

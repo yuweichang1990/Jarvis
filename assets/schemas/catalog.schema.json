@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "jarvis:catalog",
   "title": "DiagramCatalog",
-  "description": "圖目錄（spec/08 §8.7，共 23 張）。fidelity=approximate 時 approxNote 必填（ADR-3：漏註記＝沒通過驗收，此規則直接進 schema 層）。呈現法寫 a/b 時，mermaidType 存主用值 a、altMermaidType 存替代值 b。",
+  "description": "圖目錄（spec/08 §8.7，共 23 張）。fidelity 判準（2026-07-10 起，ADR-12）：mermaidType 屬 mermaid-to-excalidraw 原生可轉的五型（flowchart／sequenceDiagram／classDiagram／stateDiagram-v2／erDiagram）且能忠實呈現該圖概念者為 native，否則為 approximate（AI 起草改走 skeleton 直出）。fidelity=approximate 時 approxNote 必填（ADR-3：漏註記＝沒通過驗收，此規則直接進 schema 層）。呈現法寫 a/b 時，mermaidType 存主用值 a、altMermaidType 存替代值 b。",
   "type": "array",
   "minItems": 1,
   "items": { "$ref": "#/$defs/catalogEntry" },
@@ -29,7 +29,7 @@
         "approxNote": {
           "type": "string",
           "minLength": 1,
-          "description": "一句安靜括號註記；近似圖必填。原生圖一般不填，唯 journey 例外（單一情緒軸說明）"
+          "description": "一句安靜括號註記；近似圖必填。原生圖一般不填"
         },
         "seed": { "enum": ["none", "weak", "medium", "strong", "strongest"] },
         "priority": {
