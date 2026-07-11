@@ -1,4 +1,20 @@
-// KeyVault scaffold (T-03). This is the ONLY module allowed to hold or read raw API-key material
-// (enforced by tools/arch-guardrails, rule c). Real implementation (setKey, getKey, validateKey,
-// one-tap clear) lands in T-20.
-export const KEY_VAULT_SCAFFOLD = true;
+// T-20 KeyVault：金鑰明文唯一持有者。本目錄是 arch-guardrails 規則 c（金鑰物料）
+// 與規則 d（getKey 呼叫點）的圈禁範圍；模組對外只交出行為，不交出金鑰。
+export { createDefaultProbe, createKeyProvider, createKeyVault } from "./keyVault";
+export {
+  createIndexedDbCryptoKeyStore,
+  createKeychainStorage,
+  createMemoryStorage,
+  createWebCryptoLocalStorage,
+} from "./storage";
+export { KEY_VERDICT_MESSAGES, REDACTED_KEY, maskKeyShapes } from "./verdictMessages";
+export type {
+  CryptoKeyStore,
+  KeychainPluginLike,
+  KeyProbe,
+  KeyStorage,
+  KeyVault,
+  KeyVaultOptions,
+  ProbeOutcome,
+  ValidateResult,
+} from "./types";

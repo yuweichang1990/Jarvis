@@ -1,4 +1,20 @@
-// ApiClient scaffold (T-03). Real implementation lands in T-14: wraps @anthropic-ai/sdk
-// (streamMessage, getSessionUsage). Requests raw key material from key-vault at call time only;
-// never holds or persists it (enforced by tools/arch-guardrails, rule c).
-export const API_CLIENT_SCAFFOLD = true;
+// T-14 ApiClient：包官方 @anthropic-ai/sdk 的唯一對外連線模組（ADR-13 決定 5：不用 agent framework）。
+// 金鑰只在發請求當場向注入的 keyProvider 取用，不保存、不落地（tools/arch-guardrails 規則 c）。
+export { createApiClient, buildSdkOptions, classifyApiError, createUsageLedger } from "./apiClient";
+export type { UsageLedger } from "./apiClient";
+export { MODEL_IDS, PRICE_TABLE_USD_PER_MTOK, DEFAULT_SOFT_LIMIT_USD } from "./modelMap";
+export { KeyMissingError } from "./types";
+export type {
+  ApiErrorKind,
+  KeyProvider,
+  ModelTier,
+  RawStreamEvent,
+  SdkClientLike,
+  SdkFactory,
+  SessionUsage,
+  StreamEvent,
+  StreamRequest,
+  StreamUsage,
+  SystemBlock,
+  ToolDefinition,
+} from "./types";

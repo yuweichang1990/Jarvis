@@ -3,6 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      內容安全政策（CSP）：真正擋金鑰外送的是 connect-src——收斂到只允許 api.anthropic.com，
+      即使 app 某處被注入腳本，也無法把金鑰 fetch 到別的網站；form-action 'none' 再堵「用 <form>
+      submit 把金鑰送去外站」這條 connect-src 管不到的旁門（瀏覽器版沒有殼的導航鎖，全靠這條）。
+      script-src 必須放行 'unsafe-eval'：schema 驗證器（Ajv）用 new Function 編譯驗證函式，這是
+      LLM／檔案邊界驗證的實作需要；外送防線不靠 script-src，而靠 connect-src。object/base 收死。
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
     <title>jarvis</title>
   </head>
   <body>

@@ -7,16 +7,30 @@
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "test": "vitest run",
-    "dev": "vite"
+    "dev": "vite",
+    "preview": "vite preview --port 4173 --strictPort"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.110.0",
+    "@aparajita/capacitor-secure-storage": "^7.1.6",
+    "@capacitor-community/speech-recognition": "^7.0.1",
+    "@capacitor/core": "^7.6.7",
+    "@capacitor/filesystem": "^7.1.8",
+    "@capacitor/share": "^7.0.4",
+    "@excalidraw/excalidraw": "^0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "^2.2.2",
+    "jarvis-core": "*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^29.1.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.6",
     "vitest": "^3.2.7"
