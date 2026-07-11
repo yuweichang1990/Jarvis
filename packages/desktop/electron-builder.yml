@@ -1,0 +1,17 @@
+# jarvis Windows 桌面殼打包設定（X-03）。--dir 出免安裝資料夾（驗收用）；
+# 正式安裝檔（nsis）等擁有者簽章憑證就緒後再開。
+appId: com.jarvis.designcompanion.desktop
+productName: jarvis
+# electron-builder 要求確切版號（workspace 提升安裝下無法從範圍解析）
+electronVersion: 43.1.0
+directories:
+  output: ../../out/desktop-dist
+files:
+  - dist/**
+  - package.json
+extraResources:
+  # 渲染端載入的網頁就是 packages/app 建置出的同一份 dist（ADR-15 決定 1）
+  - from: ../app/dist
+    to: app-dist
+win:
+  target: dir

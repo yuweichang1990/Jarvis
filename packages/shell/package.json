@@ -8,13 +8,21 @@
     "build": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "cap:add:ios": "cap add ios",
+    "cap:add:android": "cap add android",
     "cap:sync": "cap sync",
-    "cap:open:ios": "cap open ios"
+    "cap:sync:android": "cap sync android",
+    "cap:open:ios": "cap open ios",
+    "cap:open:android": "cap open android"
   },
   "dependencies": {
-    "@capacitor/core": "^7.6.7"
+    "@aparajita/capacitor-secure-storage": "^7.1.6",
+    "@capacitor-community/speech-recognition": "^7.0.1",
+    "@capacitor/core": "^7.6.7",
+    "@capacitor/filesystem": "^7.1.8",
+    "@capacitor/share": "^7.0.4"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.7",
     "@capacitor/cli": "^7.6.7",
     "@capacitor/ios": "^7.6.7",
     "typescript": "^5.9.3",

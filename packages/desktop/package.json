@@ -1,0 +1,21 @@
+{
+  "name": "jarvis-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "jarvis Windows 桌面殼（ADR-15：自寫 Electron 薄殼——主行程＋preload 白名單橋）",
+  "author": "jarvis project",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "start": "electron .",
+    "package": "electron-builder --dir --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

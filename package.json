@@ -6,17 +6,25 @@
   "workspaces": [
     "packages/core",
     "packages/app",
-    "packages/shell"
+    "packages/shell",
+    "packages/desktop"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:arch",
     "test:arch": "vitest run --config vitest.config.ts",
     "test:e2e": "playwright test --config tests/viewer-e2e/playwright.config.js",
+    "test:e2e:app": "npm run build --workspace packages/app && playwright test --config packages/app/e2e/playwright.config.ts",
+    "test:e2e:desktop": "npm run build --workspace packages/app && npm run build --workspace packages/desktop && playwright test --config packages/desktop/e2e/playwright.config.ts",
+    "desktop:package": "npm run build --workspace packages/app && npm run build --workspace packages/desktop && npm run package --workspace packages/desktop",
     "test:e2e:deployed": "playwright test --config tests/viewer-e2e/playwright.deployed.config.js",
     "export": "python src/jarvis/scripts/export_diagram.py",
     "lint:mmd": "python src/jarvis/scripts/mmdlint.py",
-    "validate:schemas": "node tools/validate-schemas/validate-schemas.mjs"
+    "validate:schemas": "node tools/validate-schemas/validate-schemas.mjs",
+    "golden:build": "esbuild tools/golden-replay/replay.ts --bundle --platform=node --format=esm --outfile=tools/golden-replay/out/replay.mjs --external:@anthropic-ai/sdk",
+    "golden:replay": "npm run golden:build && node tools/golden-replay/out/replay.mjs",
+    "golden:replay:live": "npm run golden:build && node tools/golden-replay/out/replay.mjs --live",
+    "golden:test": "vitest run --config tools/golden-replay/vitest.config.ts"
   },
   "devDependencies": {
     "@mermaid-js/mermaid-cli": "^11",

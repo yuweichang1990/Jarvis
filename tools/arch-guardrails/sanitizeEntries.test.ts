@@ -185,17 +185,18 @@ describe("no-bypass 對照目前真實原始碼樹（腳手架階段的誠實快
     expect(violations).toEqual([]);
   });
 
-  it("誠實記錄現況：五個入口目前都還是 pending（T-15／T-17 落地前的真實狀態）", () => {
-    // 這條測試會在 T-15（DialogueLoopEngine）或 T-17（SceneBridge）真的長出 runTurn／
-    // readScene 之後自然變紅——那正是「該回頭把這條測試的期望值改成 wired」的訊號，
-    // 不是測試設計壞了。在那之前，它如實記錄「還沒到能檢查的階段」。
+  it("誠實記錄現況：五個入口全數 wired（2026-07-10 T-15 引擎與 T-17 場景層落地後）", () => {
+    // 歷史：T-15／T-17 落地前這條記錄的是「五個入口都 pending」。兩個收口點
+    // （engine/index.ts 的 runTurn 第一步、scene-bridge/index.ts 的 readScene）都已
+    // 真實接上 sanitize，此後任何一個入口退回 pending 或 violation 都是回歸紅燈。
     const files = [
       ...scanRepo(REPO_ROOT, "packages/core/src"),
       ...scanRepo(REPO_ROOT, "packages/app/src"),
     ];
     const results = checkUntrustedTextEntries(files);
+    expect(results).toHaveLength(5);
     for (const result of results) {
-      expect(["pending", "wired"]).toContain(result.status);
+      expect(result.status, `${result.entryId}: ${result.detail}`).toBe("wired");
     }
   });
 });

@@ -1,9 +1,15 @@
-// Architecture guardrails for the jarvis monorepo (see docs/devplan-app-v1/02-components.md §6).
+// Architecture guardrails for the jarvis monorepo (see docs/devplan-app-v1/02-components.md §6
+// and docs/devplan-crossplatform-v1/PLAN.md §4.8 for rules e–h).
 //
-// Three rules, three pure scanning functions. Each takes an in-memory file list (SourceFile[])
-// so the rule logic itself stays a deterministic, easily-testable pure function; scanRepo.ts is
-// the thin disk-reading adapter that feeds real files into these functions for the integration
-// check against the actual source tree.
+// Pure scanning functions: each takes an in-memory file list (SourceFile[]) so the rule logic
+// itself stays a deterministic, easily-testable pure function; scanRepo.ts is the thin
+// disk-reading adapter that feeds real files into these functions for the integration check
+// against the actual source tree.
+//
+// Shared limitation (applies to every rule here, a–h): these are text scans, not an AST —
+// dynamic string composition (e.g. vault["get" + "Key"], await import(someVar)) slips through.
+
+import { builtinModules } from "node:module";
 
 export interface SourceFile {
   /** POSIX-style path relative to the repo root, e.g. "packages/app/src/ui/ChatPanel.tsx" */
@@ -132,9 +138,9 @@ export function checkExcalidrawOnlyInSceneBridge(files: SourceFile[]): Violation
  *     broader scope than 1–2, because an accidentally-hardcoded real key is a leak no matter
  *     which package it lands in (fixture, default constant, debug log, ...).
  *
- * Still coarse-grained by design (a static text scan, not a real parser). TODO(T-20): once
- * KeyVault lands for real, add an explicit allow-list for the actual getKey() call sites and
- * have security-reviewer re-audit this whole module against the real implementation.
+ * Still coarse-grained by design (a static text scan, not a real parser). The getKey()
+ * call-site allow-list lives in rule (d) below (added by T-20); security-reviewer re-audit
+ * of this module against the real KeyVault implementation is part of T-20's closing review.
  */
 const KEY_STORAGE_IMPORT_PATTERN = /secure-storage|keychain/i;
 const RAW_KEY_READ_CALL_PATTERN = /\breadKeyMaterial\s*\(/;
@@ -149,13 +155,20 @@ export function checkKeyMaterialOnlyInKeyVault(files: SourceFile[]): Violation[]
     const scanned = stripComments(file.content);
 
     if (file.path.startsWith("packages/app/src/")) {
-      for (const specifier of extractImportSpecifiers(scanned)) {
-        if (KEY_STORAGE_IMPORT_PATTERN.test(specifier)) {
-          violations.push({
-            file: file.path,
-            rule: "key-material-only-in-key-vault",
-            detail: `imports secure-storage-like package "${specifier}"`,
-          });
+      // The capacitor platform adapter may *import* the secure-storage plugin package — it only
+      // constructs the plugin object and hands it to key-vault's createKeychainStorage; plaintext
+      // key material still never leaves key-vault (readKeyMaterial / sk-ant- checks below still
+      // apply to it). Adjudicated 2026-07-11 to resolve rule (c) vs PLAN §4.4 (X-02).
+      const mayImportKeyStoragePlugin = file.path.startsWith("packages/app/src/platform/capacitor/");
+      if (!mayImportKeyStoragePlugin) {
+        for (const specifier of extractImportSpecifiers(scanned)) {
+          if (KEY_STORAGE_IMPORT_PATTERN.test(specifier)) {
+            violations.push({
+              file: file.path,
+              rule: "key-material-only-in-key-vault",
+              detail: `imports secure-storage-like package "${specifier}"`,
+            });
+          }
         }
       }
       if (RAW_KEY_READ_CALL_PATTERN.test(scanned)) {
@@ -173,6 +186,199 @@ export function checkKeyMaterialOnlyInKeyVault(files: SourceFile[]): Violation[]
         rule: "key-material-only-in-key-vault",
         detail: "contains a literal sk-ant- prefixed string outside key-vault",
       });
+    }
+  }
+  return violations;
+}
+
+/**
+ * Rule (d): `getKey(...)` — the raw-key handout — may only be *called* from the two modules
+ * that legitimately touch key material: packages/app/src/key-vault/ (owner) and
+ * packages/app/src/api-client/ (injects the key into the request header at call time,
+ * per 03-interfaces §4.3 "本函式不得從 key-vault 與 api-client 之外的模組呼叫").
+ *
+ * Scope is packages/app/src/ only (test files exercise getKey legitimately). Three shapes are
+ * detected (T-20 security-review hardening): direct calls `getKey(` / `vault.getKey(`,
+ * un-called property references `const g = vault.getKey`, and string-index access
+ * `vault["getKey"]`. Word boundaries keep lookalikes (targetKey, widgetKey) from matching.
+ *
+ * Known limits of this text scan (deliberate, documented): dynamically composed access
+ * (`vault["get" + "Key"]`), aliased re-exports, and reflection can slip through — same
+ * inherent boundary as rule (c)'s dynamic string composition. Mid-term direction: an
+ * AST-based rule (ts-morph or eslint no-restricted-syntax) plus a gitleaks-style secret
+ * scan in CI for defense in depth.
+ */
+const GET_KEY_CALL_PATTERN = /(?:^|[^A-Za-z0-9_$])getKey\s*\(/;
+const GET_KEY_PROPERTY_REF_PATTERN = /\.getKey\b/;
+const GET_KEY_STRING_INDEX_PATTERN = /\[\s*["'`]getKey["'`]\s*\]/;
+const GET_KEY_ALLOWED_DIRS = [
+  "packages/app/src/key-vault/",
+  "packages/app/src/api-client/",
+];
+
+export function checkGetKeyOnlyInAuthorizedCallers(files: SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const file of files) {
+    if (!file.path.startsWith("packages/app/src/")) continue;
+    if (GET_KEY_ALLOWED_DIRS.some((dir) => file.path.startsWith(dir))) continue;
+    const scanned = stripComments(file.content);
+    const shapes: string[] = [];
+    if (GET_KEY_CALL_PATTERN.test(scanned)) shapes.push("call");
+    if (GET_KEY_PROPERTY_REF_PATTERN.test(scanned)) shapes.push("property reference");
+    if (GET_KEY_STRING_INDEX_PATTERN.test(scanned)) shapes.push("string index");
+    if (shapes.length > 0) {
+      violations.push({
+        file: file.path,
+        rule: "get-key-only-in-authorized-callers",
+        detail: `accesses getKey outside key-vault/api-client (${shapes.join(", ")})`,
+      });
+    }
+  }
+  return violations;
+}
+
+/** Shared test-file predicate for rules (f) and (h): test fixtures legitimately exercise the
+ * restricted names/imports, and test code never ships in any platform bundle. */
+function isTestFile(path: string): boolean {
+  return /\.test\.tsx?$/.test(path) || path.includes("/test/") || path.includes("/e2e/");
+}
+
+/**
+ * Rule (e): `@capacitor/*` and `@capacitor-community/*` may only be imported from the
+ * capacitor platform adapter (packages/app/src/platform/capacitor/) and the native shell
+ * (packages/shell/). Everything else — shared modules, UI, tests, the future desktop
+ * package — must speak the platform-neutral mirrors in packages/app/src/platform/types.ts.
+ * platform/detect.ts stays import-free by design (it reads the window.Capacitor global),
+ * so it needs no allowance here.
+ */
+const CAPACITOR_IMPORT_PATTERN = /^@capacitor(?:-community)?\//;
+const CAPACITOR_ALLOWED_DIRS = ["packages/app/src/platform/capacitor/", "packages/shell/"];
+
+export function checkCapacitorOnlyInPlatform(files: SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const file of files) {
+    if (!file.path.startsWith("packages/")) continue;
+    if (CAPACITOR_ALLOWED_DIRS.some((dir) => file.path.startsWith(dir))) continue;
+    const scanned = stripComments(file.content);
+    for (const specifier of extractImportSpecifiers(scanned)) {
+      if (CAPACITOR_IMPORT_PATTERN.test(specifier)) {
+        violations.push({
+          file: file.path,
+          rule: "capacitor-only-in-platform",
+          detail: `imports "${specifier}" outside platform/capacitor and packages/shell`,
+        });
+      }
+    }
+  }
+  return violations;
+}
+
+/**
+ * Rule (f): the desktop bridge global name `jarvisDesktop` may only appear in the desktop
+ * platform adapter (packages/app/src/platform/desktop/), the platform detector
+ * (packages/app/src/platform/detect.ts — it must look for the bridge to detect Windows),
+ * and the Electron preload (packages/desktop/src/preload*). Test files are exempt (fixtures
+ * fake the bridge). This is an identifier scan, not an import scan — the bridge is a global,
+ * so any other mention is a boundary leak.
+ */
+const DESKTOP_BRIDGE_IDENTIFIER_PATTERN = /\bjarvisDesktop\b/;
+const DESKTOP_BRIDGE_ALLOWED = [
+  "packages/app/src/platform/desktop/",
+  "packages/app/src/platform/detect.ts",
+  "packages/desktop/src/preload",
+];
+
+export function checkDesktopBridgeOnlyInPlatform(files: SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const file of files) {
+    if (!file.path.startsWith("packages/")) continue;
+    if (DESKTOP_BRIDGE_ALLOWED.some((prefix) => file.path.startsWith(prefix))) continue;
+    if (isTestFile(file.path)) continue;
+    if (DESKTOP_BRIDGE_IDENTIFIER_PATTERN.test(stripComments(file.content))) {
+      violations.push({
+        file: file.path,
+        rule: "desktop-bridge-only-in-platform",
+        detail: "mentions the jarvisDesktop bridge outside platform/desktop, detect.ts and the preload",
+      });
+    }
+  }
+  return violations;
+}
+
+/**
+ * Rule (g): packages/app/src/ must never import Node built-ins or electron — the renderer
+ * bundle has to run identically in the browser, the Capacitor WebView and the Electron
+ * renderer, so anything Node-flavoured belongs behind the preload bridge in packages/desktop.
+ * Covers the bare name ("fs"), subpaths ("fs/promises") and the "node:" prefix form.
+ * The ban list is the full Node built-in registry (node:module's builtinModules), not a
+ * hand-picked subset — a hand-picked list silently under-protects (review-x01 MEDIUM).
+ */
+const NODE_BUILTIN_BASES = new Set([...builtinModules, "electron"]);
+
+export function checkNoNodeBuiltinsInApp(files: SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const file of files) {
+    if (!file.path.startsWith("packages/app/src/")) continue;
+    const scanned = stripComments(file.content);
+    for (const specifier of extractImportSpecifiers(scanned)) {
+      const withoutNodePrefix = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
+      const base = withoutNodePrefix.split("/")[0];
+      const isNodePrefixed = specifier.startsWith("node:");
+      if (NODE_BUILTIN_BASES.has(base) || isNodePrefixed) {
+        violations.push({
+          file: file.path,
+          rule: "no-node-builtins-in-app",
+          detail: `imports Node-only module "${specifier}" inside packages/app/src`,
+        });
+      }
+    }
+  }
+  return violations;
+}
+
+/**
+ * Rule (h): the platform adapter implementations (platform/web|capacitor|desktop/) may only
+ * be imported by the composition exit point platform/index.ts (and by files inside the same
+ * adapter directory, and tests). Feature modules must depend on platform/types only — that is
+ * what keeps "which adapter am I on" a question only the composition root ever answers.
+ */
+const PLATFORM_IMPL_DIRS = [
+  "packages/app/src/platform/web/",
+  "packages/app/src/platform/capacitor/",
+  "packages/app/src/platform/desktop/",
+];
+const PLATFORM_IMPL_ALLOWED_IMPORTERS = [
+  "packages/app/src/platform/index.ts",
+  "packages/app/src/platform/detect.ts",
+];
+
+function implDirOf(resolvedPath: string): string | null {
+  for (const dir of PLATFORM_IMPL_DIRS) {
+    if (resolvedPath.startsWith(dir) || `${resolvedPath}/` === dir || resolvedPath === dir.slice(0, -1)) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+export function checkPlatformImplsOnlyFromComposition(files: SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const file of files) {
+    if (!file.path.startsWith("packages/app/")) continue;
+    if (PLATFORM_IMPL_ALLOWED_IMPORTERS.includes(file.path)) continue;
+    if (implDirOf(file.path) !== null) continue; // adapter-internal imports are fine
+    if (isTestFile(file.path)) continue;
+    const scanned = stripComments(file.content);
+    for (const specifier of extractImportSpecifiers(scanned)) {
+      const resolved = specifier.startsWith(".") ? resolveRelative(file.path, specifier) : specifier;
+      const dir = implDirOf(resolved);
+      if (dir !== null) {
+        violations.push({
+          file: file.path,
+          rule: "platform-impls-only-from-composition",
+          detail: `imports platform adapter "${specifier}" (resolved: ${resolved}) outside platform/index.ts`,
+        });
+      }
     }
   }
   return violations;

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">jarvis</string>
+    <string name="title_activity_main">jarvis</string>
+    <string name="package_name">com.jarvis.designcompanion</string>
+    <string name="custom_url_scheme">com.jarvis.designcompanion</string>
+</resources>
