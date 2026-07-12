@@ -3,6 +3,7 @@
 
 import { GateError, shouldChallenge } from "../challengeGate";
 import { validate } from "../validate";
+import type { TurnErrorKind } from "./errorCopy";
 import type {
   EngineStreamEvent,
   PerceptionSignal,
@@ -15,21 +16,35 @@ export interface CollectedStream {
   text: string;
   toolCalls: { name: string; input: unknown }[];
   error?: string;
+  /** 失敗分類隨 error 事件帶出，供錯誤白話層選模板；沒帶就交給翻譯層 fail-closed。 */
+  errorKind?: TurnErrorKind;
 }
 
-/** 把一次串流收乾：文字增量串接、工具呼叫收集、error 事件如實帶出（不吞錯）。 */
+/**
+ * 把一次串流收乾：文字增量串接、工具呼叫收集、error 事件連同分類如實帶出（不吞錯）。
+ * 選填 sink（決策 2026-07-12 streaming-optimistic-display）：每段文字增量「先轉送、
+ * 再累積」——有沒有接 sink，回傳值完全相同（sink 只旁聽，不改變收乾結果）。
+ */
 export async function collectStream(
   stream: AsyncIterable<EngineStreamEvent>,
+  sink?: (delta: string) => void,
 ): Promise<CollectedStream> {
   let text = "";
   const toolCalls: { name: string; input: unknown }[] = [];
   let error: string | undefined;
+  let errorKind: TurnErrorKind | undefined;
   for await (const e of stream) {
-    if (e.kind === "text_delta") text += e.textDelta ?? "";
-    else if (e.kind === "tool_call" && e.toolCall) toolCalls.push(e.toolCall);
-    else if (e.kind === "error") error = e.errorMessage ?? "未知錯誤";
+    if (e.kind === "text_delta") {
+      const delta = e.textDelta ?? "";
+      if (delta !== "") sink?.(delta);
+      text += delta;
+    } else if (e.kind === "tool_call" && e.toolCall) toolCalls.push(e.toolCall);
+    else if (e.kind === "error") {
+      error = e.errorMessage ?? "未知錯誤";
+      errorKind = e.errorKind;
+    }
   }
-  return { text, toolCalls, error };
+  return { text, toolCalls, error, errorKind };
 }
 
 // ── 質詰閘門（步驟三檢查點） ───────────────────────────────────────────────

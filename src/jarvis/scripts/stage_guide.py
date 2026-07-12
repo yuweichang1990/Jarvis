@@ -29,6 +29,11 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from lib.schema import SchemaValidationError, validate  # noqa: E402
 from lib.asset_paths import find_assets_dir  # noqa: E402
+from lib.error_copy import (  # noqa: E402
+    envelope,
+    plain_schema_sentence,
+    translate_json_decode_error,
+)
 
 # stage-guides 目錄：自 T-04 起搬到 assets/stage-guides/（兩形態共用，
 # 不再各留副本）；assets/ 的相對層數隨執行位置而異（monorepo 原始碼樹
@@ -40,7 +45,19 @@ _HALVES = ("intent", "architecture")
 
 
 class StageGuideNotFoundError(Exception):
-    """找不到指定的 StageGuide（stage 不存在或指定版本不存在）。"""
+    """找不到或讀不了指定的 StageGuide（fail-closed）。
+
+    白話兩行制信封（決策 2026-07-12-error-plain-language-layer）：
+    - plain：可轉述給使用者的白話句（一定含關鍵路徑或 stage 名）。
+    - raw：第三方英文原文（沒有原文時為 None），供 mcp_server 的 raw 通道
+      或終端日誌用，不進對話。
+    str(exc) 有原文時是兩行（白話行＋「原文：」行），沒有時只有白話一行。
+    """
+
+    def __init__(self, plain: str, raw: "str | None" = None) -> None:
+        super().__init__(envelope(plain, raw) if raw else plain)
+        self.plain = plain
+        self.raw = raw
 
 
 def _version_number(filename: str) -> int:
@@ -117,12 +134,22 @@ def load_stage_guide(
         # 預設：取版號最大的
         target_file = max(candidate_files, key=lambda f: _version_number(f.name))
 
-    # 載入 JSON
+    # 載入 JSON（錯誤翻成白話，英文原文降到 raw 欄位／「原文：」行）
     try:
-        raw = json.loads(target_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        raw_text = target_file.read_text(encoding="utf-8")
+    except OSError as exc:
         raise StageGuideNotFoundError(
-            f"讀取 {target_file} 失敗：{exc}"
+            f"讀不到 StageGuide 檔案 {target_file}"
+            "（可能不存在、被鎖住或沒有權限）。",
+            raw=str(exc),
+        ) from exc
+    try:
+        raw = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise StageGuideNotFoundError(
+            f"StageGuide 檔案 {target_file} 的內容不是合法 JSON："
+            f"{translate_json_decode_error(exc)}。",
+            raw=str(exc),
         ) from exc
 
     # schema 驗證（fail-closed：不合格就拋例外）
@@ -172,7 +199,9 @@ def _main(argv: list[str] | None = None) -> int:
         print(f"StageGuideNotFoundError: {exc}", file=sys.stderr)
         return 2
     except SchemaValidationError as exc:
-        print(f"SchemaValidationError: {exc}", file=sys.stderr)
+        # 兩行制信封：第一行白話（保留 $ 欄位路徑），第二行原文供除錯
+        plain = plain_schema_sentence(str(exc), subject="StageGuide")
+        print(envelope(plain, f"SchemaValidationError: {exc}"), file=sys.stderr)
         return 2
 
     print(json.dumps(guide, ensure_ascii=False, indent=2))

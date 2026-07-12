@@ -108,6 +108,13 @@ def test_r4_unknown_diagrams_emitted_id(mini_catalog: list[dict]) -> None:
     assert r4_violations[0]["turn"] == 1
 
 
+# ──────────────────── 空逐字稿 ────────────────────
+
+def test_empty_transcript_returns_empty_list(mini_catalog: list[dict]) -> None:
+    """空逐字稿（0 輪）→ 回傳空違規清單，不得因 R5 取最後一輪而炸 IndexError。"""
+    assert ct.check_transcript([], mini_catalog) == []
+
+
 # ──────────────────── 結構驗證 ────────────────────
 
 def test_structure_missing_assistant_key_raises() -> None:
@@ -240,6 +247,163 @@ def test_r3_code_fence_excluded() -> None:
     )
     # 圍欄外只有 1 個問號 → 不違規
     assert ct.check_r3(text) is False
+
+
+# ──────────────────── R5 純函式測試 ────────────────────
+# R5 收場峰終重排（2026-07-12，docs/decisions/2026-07-12-closing-peak-end-reorder.md）：
+# 最後一輪若同時認得出「成果」區塊與「缺口／還缺」區塊，缺口清單不得是全文最後
+# 一段內容；認不出收場標記（短對話）一律放行，避免誤報。
+
+_COMPLIANT_CLOSING = (
+    "這場的成果：\n"
+    "- 畫出了開場橋接圖\n"
+    "- 釐清了主要使用者是社區住戶\n"
+    "還缺：\n"
+    "- 歸還提醒怎麼發還沒談\n"
+    "- 押金機制待釐清\n"
+    "今天這張總覽把骨架釘住了——下次回來，十分鐘把資料怎麼流畫出來。"
+)
+
+_DEFICIT_LAST_CLOSING = (
+    "這場的成果：\n"
+    "- 畫出了開場橋接圖\n"
+    "- 釐清了主要使用者是社區住戶\n"
+    "還缺：\n"
+    "- 歸還提醒怎麼發還沒談\n"
+    "- 押金機制待釐清"
+)
+
+
+def test_r5_compliant_closing_passes() -> None:
+    """合規收場（成果 → 缺口 → 成就＋下一步鉤子收尾）→ 不違規。"""
+    assert ct.check_r5(_COMPLIANT_CLOSING) is False
+
+
+def test_r5_deficit_last_is_violation() -> None:
+    """缺口清單是全文最後一段內容 → 違規。"""
+    assert ct.check_r5(_DEFICIT_LAST_CLOSING) is True
+
+
+def test_r5_inline_deficit_as_last_line_is_violation() -> None:
+    """缺口用一行行內寫法收尾（沒有清單符號）→ 一樣違規。"""
+    text = (
+        "這場的成果：畫出了開場橋接圖，也釐清了主要使用者。\n"
+        "還缺：歸還提醒與押金機制。"
+    )
+    assert ct.check_r5(text) is True
+
+
+def test_r5_no_closing_markers_passes() -> None:
+    """短對話沒有收場標記 → 寬鬆放行（不誤報）。"""
+    assert ct.check_r5("好的，你想做一個工具共享平台。請問主要的使用者是哪些人？") is False
+
+
+def test_r5_hook_mentioning_deficit_word_passes() -> None:
+    """鉤子句自然提到缺口詞（「把還缺的…畫出來」）→ 合規放行，不誤報。
+
+    決策要求鉤子落在本場自然浮現的方向，最自然的方向就是頭號缺口——
+    這種措辭極常見，缺口詞落在句中不得被當成「結束在缺口上」。
+    """
+    text = (
+        "這場的成果：\n"
+        "- 畫出了開場橋接圖\n"
+        "還缺：\n"
+        "- 歸還提醒怎麼發還沒談\n"
+        "今天這張總覽把骨架釘住了——下次回來，十分鐘把還缺的歸還提醒流程畫出來。"
+    )
+    assert ct.check_r5(text) is False
+
+
+def test_r5_hook_mentioning_gap_word_passes() -> None:
+    """鉤子句提到「缺口」（「把最大的缺口補掉」）→ 合規放行，不誤報。"""
+    text = (
+        "這場的成果：\n"
+        "- 畫出了開場橋接圖\n"
+        "還缺：\n"
+        "- 押金機制待釐清\n"
+        "今天骨架釘住了——下次回來，十分鐘把最大的缺口補掉。"
+    )
+    assert ct.check_r5(text) is False
+
+
+def test_r5_single_paragraph_closing_passes() -> None:
+    """單一段落收場（成果→缺→鉤子同一行）：最後收在成就與鉤子 → 合規放行。"""
+    text = (
+        "這場的成果：畫出了開場橋接圖，也釐清了主要使用者。"
+        "還缺押金機制沒談。今天這張圖把骨架釘住了——下次回來，十分鐘把資料流畫出來。"
+    )
+    assert ct.check_r5(text) is False
+
+
+def test_r5_bold_hook_line_passes() -> None:
+    """鉤子句用粗體 **…** 收尾：不得被清單樣式吞掉 → 合規放行。"""
+    text = (
+        "這場的成果：\n"
+        "- 畫出了開場橋接圖\n"
+        "還缺：\n"
+        "- 押金機制待釐清\n"
+        "**今天這張總覽把骨架釘住了——下次回來，十分鐘把資料流畫出來。**"
+    )
+    assert ct.check_r5(text) is False
+
+
+def test_r5_deficit_statement_last_line_still_violation() -> None:
+    """最後一行是缺口陳述句（行首點名缺口、其後沒接新句）→ 仍是違規。"""
+    text = (
+        "這場的成果：畫出了開場橋接圖。\n"
+        "還缺押金機制與歸還提醒沒談。"
+    )
+    assert ct.check_r5(text) is True
+
+
+def test_r5_only_deficit_marker_passes() -> None:
+    """只認得出缺口、認不出成果區塊 → 放行（標記不齊全不判）。"""
+    assert ct.check_r5("還缺押金機制沒談。") is False
+
+
+def test_r5_only_checks_final_turn(mini_catalog: list[dict]) -> None:
+    """R5 只看最後一輪：中間輪缺口收尾不觸發，最後一輪違規才報。"""
+    turns = [
+        {
+            "turn": 1,
+            "user": "先小結一下",
+            "assistant": _DEFICIT_LAST_CLOSING,  # 非最後一輪，不觸發 R5
+            "diagrams_emitted": [],
+        },
+        {
+            "turn": 2,
+            "user": "收尾吧",
+            "assistant": _COMPLIANT_CLOSING,
+            "diagrams_emitted": [],
+        },
+    ]
+    violations = ct.check_transcript(turns, mini_catalog)
+    assert [v for v in violations if v["rule"] == "R5"] == [], (
+        f"非最後一輪不應觸發 R5，實際：{violations}"
+    )
+
+
+def test_r5_final_turn_violation_reported(mini_catalog: list[dict]) -> None:
+    """最後一輪缺口收尾 → 產生一條 R5 違規，turn 與 detail 正確。"""
+    turns = [
+        {
+            "turn": 1,
+            "user": "開始吧",
+            "assistant": "你想做工具共享平台。請問主要的使用者是哪些人？",
+            "diagrams_emitted": [],
+        },
+        {
+            "turn": 2,
+            "user": "收尾吧",
+            "assistant": _DEFICIT_LAST_CLOSING,
+            "diagrams_emitted": [],
+        },
+    ]
+    violations = ct.check_transcript(turns, mini_catalog)
+    r5 = [v for v in violations if v["rule"] == "R5"]
+    assert len(r5) == 1, f"期望 1 條 R5 違規，實際：{violations}"
+    assert r5[0]["turn"] == 2
+    assert isinstance(r5[0].get("detail"), str) and r5[0]["detail"]
 
 
 # ──────────────────── R4 純函式測試 ────────────────────

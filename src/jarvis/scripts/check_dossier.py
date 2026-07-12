@@ -285,11 +285,16 @@ def check_d_lint(dossier_abs: Path, manifest: dict[str, dict]) -> list[dict]:
             continue  # 已由 D2 回報，此處略過
         result = lint_mmd(abs_path)
         if not result["ok"]:
-            violations.append({
+            violation: dict = {
                 "rule": "D-lint",
                 "file": file_rel,
                 "detail": f"mmdlint 失敗：{result['error']}",
-            })
+            }
+            # detail 已是白話；mmdc 英文原文另放 raw 鍵留給日誌
+            # （決策 2026-07-12-error-plain-language-layer），沒有原文就不加鍵。
+            if result.get("raw"):
+                violation["raw"] = result["raw"]
+            violations.append(violation)
 
     return violations
 

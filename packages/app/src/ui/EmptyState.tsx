@@ -4,6 +4,7 @@
 // 它是純呈現，沒有任何網路依賴，渲染全程不發任何 API 請求（沒有卷宗時去打 API 熱身是舊檢視器要避免的坑）。
 import type { CSSProperties } from "react";
 import { renderSafeText } from "./renderSafeText";
+import { TOKENS } from "./theme";
 
 export interface EmptyStateProps {
   /** 白話提示（例：EMPTY_STATE_COPY.noDossier）。一律當純文字渲染，不 innerHTML。 */
@@ -37,16 +38,16 @@ const styles: Record<string, CSSProperties> = {
     gap: 12,
     padding: 32,
     textAlign: "center",
-    color: "#555",
+    color: TOKENS.textSecondary,
     fontFamily: "system-ui, sans-serif",
   },
   message: { margin: 0, fontSize: 15, lineHeight: 1.6, maxWidth: 420 },
   action: {
     padding: "8px 16px",
     borderRadius: 999,
-    border: "1px solid #2d6cdf",
+    border: `1px solid ${TOKENS.accentText}`,
     background: "transparent",
-    color: "#2d6cdf",
+    color: TOKENS.accentText,
     fontSize: 14,
     cursor: "pointer",
   },

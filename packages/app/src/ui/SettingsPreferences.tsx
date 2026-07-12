@@ -7,6 +7,7 @@
 // 內建 penMode（方案 a）還是宿主攔截（方案 b），是 CanvasHost 的實作細節，待 T-06 真機驗證後由 T-22
 // 收斂，不做成使用者可選項（設計文件 02 §4.4）。
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { TOKENS } from "./theme";
 import {
   DEFAULT_PREFERENCES,
   SETTINGS_COPY,
@@ -19,9 +20,14 @@ import {
 export interface SettingsPreferencesProps {
   /** 偏好儲存注入面（真件走 Capacitor Preferences／localStorage；測試給假件）。 */
   store: PreferencesStore;
+  /**
+   * 偏好一改就通知（帶整份新偏好物件）：讓殼即時套用外觀與慣用手，不等關頁。
+   * 通知的是畫面上的樂觀新值——與既有「存回失敗不影響畫面」的行為一致。
+   */
+  onPrefsChange?: (prefs: Preferences) => void;
 }
 
-export function SettingsPreferences({ store }: SettingsPreferencesProps): JSX.Element {
+export function SettingsPreferences({ store, onPrefsChange }: SettingsPreferencesProps): JSX.Element {
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const storeRef = useRef(store);
   storeRef.current = store;
@@ -56,6 +62,7 @@ export function SettingsPreferences({ store }: SettingsPreferencesProps): JSX.El
     const next: Preferences = { ...prefs, ...patch };
     setPrefs(next);
     persist(next);
+    onPrefsChange?.(next); // 即時通知殼（外觀、慣用手當場生效，不等關頁）
   }
 
   return (
@@ -158,7 +165,7 @@ const styles: Record<string, CSSProperties> = {
   switchWrap: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 },
   switchTextCol: { display: "flex", flexDirection: "column", gap: 2 },
   switchLabel: { fontSize: 15 },
-  switchHint: { fontSize: 12, color: "#777" },
+  switchHint: { fontSize: 12, color: TOKENS.textSecondary },
   switch: {
     minWidth: 52,
     padding: "4px 12px",
@@ -167,9 +174,16 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 13,
     cursor: "pointer",
   },
-  switchOn: { background: "#2d6cdf", color: "#fff" },
-  switchOff: { background: "#e0e0e0", color: "#555" },
+  switchOn: { background: TOKENS.accent, color: TOKENS.onAccent },
+  switchOff: { background: TOKENS.surfaceStrong, color: TOKENS.textSecondary },
   selectRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 },
   selectLabel: { fontSize: 15 },
-  select: { padding: "6px 10px", borderRadius: 8, border: "1px solid #d0d0d0", fontSize: 14 },
+  select: {
+    padding: "6px 10px",
+    borderRadius: 8,
+    border: `1px solid ${TOKENS.borderStrong}`,
+    background: TOKENS.surface,
+    color: TOKENS.text,
+    fontSize: 14,
+  },
 };

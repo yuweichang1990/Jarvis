@@ -5,6 +5,7 @@ import type {
   AssetsPort,
   CatalogEntry,
   DossierPort,
+  DrawOutcome,
   EngineDeps,
   EngineStreamEvent,
   EngineStreamRequest,
@@ -109,17 +110,20 @@ export const DELTA: SceneDelta = {
 
 export interface FakeScene {
   port: EngineDeps["scene"];
-  importCalls: string[];
+  importCalls: { source: string; catalogId?: string }[];
   applyCalls: { mode: string; count: number }[];
   readCount: () => number;
   failApply?: boolean;
+  /** 腳本化的上畫結果（預設 completed）；設成 interrupted 可模擬人動筆讓路。 */
+  nextOutcome?: DrawOutcome;
 }
 
 export function fakeScene(
   digest: SceneDigest = DIGEST,
   sceneExists?: (sceneFile: string) => boolean,
+  order: string[] = [],
 ): FakeScene {
-  const importCalls: string[] = [];
+  const importCalls: { source: string; catalogId?: string }[] = [];
   const applyCalls: { mode: string; count: number }[] = [];
   let reads = 0;
   const self: FakeScene = {
@@ -128,13 +132,19 @@ export function fakeScene(
     readCount: () => reads,
     port: {
       ...(sceneExists ? { sceneExists } : {}),
-      async importMermaid(mmd: string) {
-        importCalls.push(mmd);
+      // 非同步契約：importMermaid 只解析與標記、絕不上畫。
+      async importMermaid(source: string, catalogId?: string) {
+        importCalls.push({ source, catalogId });
         return ["el1", "el2"];
       },
-      applySkeleton(sk: readonly unknown[], mode) {
+      // 分批上畫需要時間：拖到下一個 macrotask 才 settle，
+      // 讓「commitPlan 必須在 settle 之後」的順序斷言真的有鑑別力。
+      async applySkeleton(sk: readonly unknown[], mode): Promise<DrawOutcome> {
         if (self.failApply) throw new Error("scene apply boom");
+        await new Promise((resolve) => setTimeout(resolve, 0));
         applyCalls.push({ mode, count: sk.length });
+        order.push("apply_settled");
+        return self.nextOutcome ?? { status: "completed" };
       },
       readScene() {
         reads += 1;
@@ -155,7 +165,7 @@ export interface FakeDossier {
   failCommit?: boolean;
 }
 
-export function fakeDossier(): FakeDossier {
+export function fakeDossier(order: string[] = []): FakeDossier {
   const commits: unknown[] = [];
   const sessions: { projection: Record<string, unknown>; snapshot?: SceneDigest }[] = [];
   const self: FakeDossier = {
@@ -165,6 +175,7 @@ export function fakeDossier(): FakeDossier {
       async commitPlan(plan) {
         if (self.failCommit) throw new Error("dossier validation failed: 缺 approxNote");
         commits.push(structuredClone(plan));
+        order.push("commit");
         return { written: ["intent.md", "diagrams/bridge.scene.json", "diagrams/bridge.svg"] };
       },
       async saveSession(projection, snapshot) {
@@ -232,6 +243,8 @@ export interface DepsBundle {
   scene: FakeScene;
   dossier: FakeDossier;
   logs: { event: string; detail: string }[];
+  /** 跨假件的時序紀錄（apply_settled／commit），供「畫完才記帳」的順序斷言。 */
+  order: string[];
 }
 
 export function makeDeps(scripts: EngineStreamEvent[][], opts?: {
@@ -239,15 +252,17 @@ export function makeDeps(scripts: EngineStreamEvent[][], opts?: {
   assets?: AssetsPort;
   sceneExists?: (sceneFile: string) => boolean;
 }): DepsBundle {
+  const order: string[] = [];
   const api = scriptedApi(scripts, opts?.exceeded ?? false);
-  const scene = fakeScene(DIGEST, opts?.sceneExists);
-  const dossier = fakeDossier();
+  const scene = fakeScene(DIGEST, opts?.sceneExists, order);
+  const dossier = fakeDossier(order);
   const logs: { event: string; detail: string }[] = [];
   return {
     api,
     scene,
     dossier,
     logs,
+    order,
     deps: {
       api: api.port,
       scene: scene.port,

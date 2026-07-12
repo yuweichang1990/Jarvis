@@ -59,6 +59,11 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from lib.schema import SchemaValidationError, validate  # noqa: E402
 from lib.asset_paths import find_assets_dir  # noqa: E402
+from lib.error_copy import (  # noqa: E402  錯誤白話翻譯層（決策 2026-07-12）
+    plain_schema_sentence,
+    split_envelope,
+    translate_json_decode_error,
+)
 from router import (  # noqa: E402
     NoRouteError,
     RouterRuleError,
@@ -243,8 +248,16 @@ def _tool_text(payload: dict, is_error: bool = False) -> dict:
     return result
 
 
-def _tool_error(message: str) -> dict:
-    return _tool_text({"error": message}, is_error=True)
+def _tool_error(message: str, raw: str | None = None) -> dict:
+    """組出 isError 的 tool 結果：error 放白話句（欄位路徑保留），raw 放原文。
+
+    決策 2026-07-12-error-plain-language-layer：第三方英文原文不進白話句，
+    降到信封的 raw 欄位（宿主除錯用），使用者看到的一律是白話。
+    """
+    payload: dict[str, Any] = {"error": message}
+    if raw is not None:
+        payload["raw"] = raw
+    return _tool_text(payload, is_error=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -411,7 +424,10 @@ class McpServer:
             return handlers[name](arguments)
         except Exception as exc:  # noqa: BLE001 - 工具失敗不可拖垮伺服器（fail-closed）
             _log(f"tool {name} 未預期失敗：{exc}\n{traceback.format_exc()}")
-            return _tool_error(f"工具執行失敗：{exc}")
+            return _tool_error(
+                "工具執行途中出了問題，這次沒有完成；技術原因已記在伺服器日誌。",
+                raw=f"{type(exc).__name__}: {exc}",
+            )
 
     # ── 路由資料（延遲載入一次）─────────────────────────────────────────────
 
@@ -435,7 +451,9 @@ class McpServer:
         try:
             signal = validate(arguments["signal"], "session")
         except SchemaValidationError as exc:
-            return _tool_error(f"signal 不合法：{exc}")
+            return _tool_error(
+                plain_schema_sentence(str(exc), subject="signal"), raw=str(exc)
+            )
 
         # ② dossier 路徑可行性：被既存「檔案」占住 → 背景 mkdir 必敗，先回錯
         dossier_abs = Path(arguments["dossier"]).resolve()
@@ -446,8 +464,21 @@ class McpServer:
         try:
             rules, catalog = self._routing()
             decision = route(signal, rules, catalog)
-        except (RouterRuleError, NoRouteError, SchemaValidationError) as exc:
+        except SchemaValidationError as exc:
+            # jsonschema 英文細節翻白話（路徑保留）
+            return _tool_error(
+                plain_schema_sentence(str(exc), subject="選圖用的訊號"), raw=str(exc)
+            )
+        except NoRouteError as exc:
+            # NoRouteError 本來就是白話單行（無規則命中），照原樣進對話
+            # （決策 2026-07-12 第 4 點：做對的邊界不重做）
             return _tool_error(f"選圖失敗：{exc}")
+        except RouterRuleError as exc:
+            # 載入類 RouterRuleError 是兩行制信封（白話行＋「原文：」行）：
+            # 白話行進對話、英文原文降到 raw 通道（決策 2026-07-12 第 3 點）；
+            # 規則驗證類本來就是白話單行，拆信封後原樣通過（raw 為 None）
+            plain, raw = split_envelope(str(exc))
+            return _tool_error(f"選圖失敗：{plain}", raw=raw)
 
         primary: dict = decision["primary"]
 
@@ -510,12 +541,22 @@ class McpServer:
             )
         try:
             raw_session = json.loads(session_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            return _tool_error(f"session.json 讀取失敗：{exc}")
+        except OSError as exc:
+            return _tool_error(
+                "session.json 打不開（可能被鎖住或沒有權限），稍後再試一次。",
+                raw=str(exc),
+            )
+        except json.JSONDecodeError as exc:
+            return _tool_error(
+                f"session.json 的內容不是合法的 JSON，{translate_json_decode_error(exc)}。",
+                raw=str(exc),
+            )
         try:
             session = validate(raw_session, "session")
         except SchemaValidationError as exc:
-            return _tool_error(f"session.json 不合 schema：{exc}")
+            return _tool_error(
+                plain_schema_sentence(str(exc), subject="session.json"), raw=str(exc)
+            )
 
         # ② userText 過清洗通道（不變式 9／15）：標旗不消音
         clean = sanitize(arguments["userText"])
@@ -524,8 +565,12 @@ class McpServer:
         phase: str = session["phase"]
         try:
             guide = load_stage_guide(phase)
-        except (StageGuideNotFoundError, SchemaValidationError) as exc:
-            return _tool_error(f"StageGuide 載入失敗：{exc}")
+        except SchemaValidationError as exc:
+            return _tool_error(
+                plain_schema_sentence(str(exc), subject="StageGuide"), raw=str(exc)
+            )
+        except StageGuideNotFoundError as exc:  # plain 是白話句；英文原文走 raw 通道
+            return _tool_error(f"StageGuide 載入失敗：{exc.plain}", raw=exc.raw)
 
         payload: dict[str, Any] = {
             "flags": clean["flags"],

@@ -55,6 +55,32 @@ export interface PreferencesStore {
   save(prefs: Preferences): Promise<void>;
 }
 
+/**
+ * 偏好清洗（邊界輸入驗證）：localStorage 是外部資料，可能被手改或殘留舊版形狀。
+ * 逐欄白名單驗證——型別對、枚舉值合法才收，非法欄位直接丟棄（由呼叫端補預設），
+ * 不拿壞值湊合。決定性純函式：同輸入永遠同輸出。
+ */
+export function sanitizePreferences(raw: unknown): Partial<Preferences> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const src = raw as Record<string, unknown>;
+  const out: Partial<Preferences> = {};
+  if (typeof src.voicePushToTalk === "boolean") out.voicePushToTalk = src.voicePushToTalk;
+  if (typeof src.voiceAutoSend === "boolean") out.voiceAutoSend = src.voiceAutoSend;
+  if (
+    typeof src.recognitionLang === "string" &&
+    src.recognitionLang.length > 0 &&
+    src.recognitionLang.length <= 35 // BCP-47 語言標籤的實務長度上限
+  ) {
+    out.recognitionLang = src.recognitionLang;
+  }
+  if (typeof src.penOnly === "boolean") out.penOnly = src.penOnly;
+  if (src.handedness === "left" || src.handedness === "right") out.handedness = src.handedness;
+  if (src.appearance === "light" || src.appearance === "dark" || src.appearance === "system") {
+    out.appearance = src.appearance;
+  }
+  return out;
+}
+
 /** 偏好預設值（對照設計文件 02 §3.3 的畫面初值）。 */
 export const DEFAULT_PREFERENCES: Preferences = {
   voicePushToTalk: true,

@@ -10,19 +10,20 @@
 // no-bypass 架構測試（tools/arch-guardrails/sanitizeEntries.ts）以正則比對匯入路徑
 // 是否以 /sanitize 結尾來確認收口，改成主入口會讓守門靜默失效。
 import { sanitize } from "jarvis-core/src/sanitize";
-import { applySkeletonToElements, removeAiBatch } from "./applySkeleton";
 import { diffScene } from "./diffScene";
 import { SceneImportError } from "./errors";
 import { exportSceneWith, type ExportDeps } from "./exportScene";
 import { tagImportedSkeletons, type ImportedSkeleton } from "./importMermaid";
+import { batchLabelOf, cumulativeScene, planBatches, type ApplyBatchSource } from "./planBatches";
 import { digestHasInjectionSuspect, readSceneFromElements } from "./readScene";
 import type {
   ApplyMode,
+  ApplyOutcome,
+  ApplyPresenter,
   ConvertFn,
   ExcalidrawApiLike,
   ExcalidrawElementLike,
   SceneDigest,
-  SkeletonElement,
 } from "./types";
 
 // 綁定狀態住 binding.ts（模組內部檔，不進 barrel）：facade 與 e2e 測試道具
@@ -54,37 +55,68 @@ export function unbindSceneBridge(): void {
 }
 
 /**
- * 把 Mermaid 草稿（五種原生圖型）轉入畫布：解析、補語意鍵與 frame 標記、以整批
- * 替換上畫（同 catalogId 的舊 AI 元素先清掉，重畫不疊影），回傳補鍵後的骨架。
- * 解析或轉換失敗丟 SceneImportError（引擎接住走保底鏈），場景保持原樣。
+ * 把 Mermaid 草稿（五種原生圖型）解析成補鍵後的骨架：解析、補語意鍵與 frame 標記，
+ * **只解析不上畫**——上畫統一走 applySkeleton（單一畫圖路徑，修掉首繪被套用兩次的
+ * 舊缺陷；docs/decisions/2026-07-12-sceneport-async-batch-draw.md 第 4 條）。
+ * 解析失敗丟 SceneImportError（引擎接住走保底鏈），場景保持原樣。
  */
 export async function importMermaid(
   mmd: string,
   opts: { catalogId?: string } = {},
 ): Promise<ImportedSkeleton[]> {
-  const { api, deps } = requireBound();
+  const { deps } = requireBound();
   const catalogId = opts.catalogId ?? "diagram";
-  // 解析與轉換都在 SceneImportError 契約之內（審查 C2）：任何一環丟例外都收斂成
-  // 同一種錯誤讓引擎走保底鏈，且在 updateScene 之前發生——場景保持原樣、不留半張圖。
-  let converted: ExcalidrawElementLike[];
-  let tagged: ImportedSkeleton[];
   try {
     const parsed = await deps.parseMermaid(mmd);
-    tagged = tagImportedSkeletons(parsed.elements, catalogId);
-    converted = deps.convert(tagged, { regenerateIds: false });
+    return tagImportedSkeletons(parsed.elements, catalogId);
   } catch (cause) {
     throw new SceneImportError(`Mermaid 草稿轉入失敗（這張圖這步沒畫成）：${String(cause)}`, { cause });
   }
-  const next = [...removeAiBatch(api.getSceneElements(), catalogId), ...converted];
-  api.updateScene({ elements: next });
-  return tagged;
 }
 
-/** 套用 AI 的 skeleton 草稿（兩軌三模式，前置條件：已過 skeleton-draft schema 驗證）。 */
-export function applySkeleton(sk: SkeletonElement[], mode: ApplyMode): void {
+/**
+ * 套用 AI 的草稿（兩軌三模式；skeleton 路徑前置條件：已過 skeleton-draft schema 驗證，
+ * Mermaid 路徑吃 importMermaid 補鍵後的骨架）。可等待：resolve 代表畫圖落定。
+ *
+ * 分批上畫：有呈現者（present）且不只一批時，先把底座一次上畫（移除與就地改字
+ * 立即生效），再把批次計畫交給呈現者演出——每批上畫「底座＋累積前綴」，所以每一拍
+ * 都是合法場景；畫完或被人中斷由呈現者回報（中斷時場景就停在最後一拍，照實保留）。
+ * 沒有呈現者（或只有一批）就一次到位、立即回 completed（行為與改版前相同）。
+ *
+ * fail-closed（審查 G1-1）：分批期間任何一批上畫「拋錯」（呈現者 reject）時，先把
+ * 場景整批還原到動筆前的快照、再把原始錯誤往外丟——引擎那句「這張圖這步沒畫成」
+ * 才是字面為真，畫布上不留半張孤兒圖。（人動筆「中斷」是合法結果，不走還原。）
+ */
+export async function applySkeleton(
+  sk: ApplyBatchSource,
+  mode: ApplyMode,
+  present?: ApplyPresenter,
+): Promise<ApplyOutcome> {
   const { api, deps } = requireBound();
-  const next = applySkeletonToElements(api.getSceneElements(), sk, mode, deps.convert);
-  api.updateScene({ elements: next });
+  const before = api.getSceneElements();
+  const plan = planBatches(before, sk, mode, deps.convert);
+  if (present === undefined || plan.batches.length <= 1) {
+    api.updateScene({ elements: cumulativeScene(plan, plan.batches.length) });
+    return { status: "completed" };
+  }
+  const preDrawSnapshot = [...before];
+  try {
+    api.updateScene({ elements: plan.base });
+    return await present({
+      batches: plan.batches.map((unit) => ({ label: batchLabelOf(unit) })),
+      paintBatch: (_batch, index) => {
+        api.updateScene({ elements: cumulativeScene(plan, index + 1) });
+      },
+    });
+  } catch (cause) {
+    try {
+      api.updateScene({ elements: preDrawSnapshot });
+    } catch {
+      // 還原本身也失敗：畫布狀態未知，仍以「原始」錯誤回報（引擎照走保底鏈），
+      // 不讓還原的二次錯誤蓋掉真正的失敗原因。
+    }
+    throw cause;
+  }
 }
 
 /** 讀回整個場景成決定性摘要；每段元素文字先過清洗通道（no-bypass 唯一收口點）。 */
@@ -130,7 +162,10 @@ export function loadSceneDocument(scene: { elements: unknown[] }): void {
 
 export { diffScene };
 export { SceneApplyError, SceneBridgeNotBoundError, SceneImportError } from "./errors";
-export { applySkeletonToElements, removeAiBatch } from "./applySkeleton";
+export { applySkeletonToElements, planSkeletonApplication, removeAiBatch } from "./applySkeleton";
+export type { SkeletonApplyPlan } from "./applySkeleton";
+export { planBatches, cumulativeScene, batchLabelOf } from "./planBatches";
+export type { ApplyBatchSource, BatchPlan } from "./planBatches";
 export { readSceneFromElements, digestHasInjectionSuspect, DIGEST_ELEMENT_THRESHOLD } from "./readScene";
 export { tagImportedSkeletons } from "./importMermaid";
 export { exportSceneWith } from "./exportScene";

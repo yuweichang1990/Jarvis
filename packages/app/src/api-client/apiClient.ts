@@ -312,6 +312,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       totalTokens: sessionTotals.tokens,
       estimatedUSD: sessionTotals.usd,
       exceeded: sessionTotals.estimationFailed || sessionTotals.usd > softLimitUSD,
+      estimationFailed: sessionTotals.estimationFailed,
     };
   }
 

@@ -14,6 +14,7 @@ import type {
   Phase,
   Rule,
 } from "../router";
+import type { TurnErrorKind } from "./errorCopy";
 
 // ── 卷宗資料形狀（§2 鏡像；schema 是驗證權威） ──────────────────────────────
 // Card 與 DiagramEntry 的唯一定義來源在 dossier/types.ts（T-18），這裡只轉用不重定義，
@@ -83,6 +84,13 @@ export interface SessionState {
 // ── runTurn 介面（§3.7） ──────────────────────────────────────────────────
 
 /**
+ * 五步進度的步名（決策 2026-07-12 streaming-optimistic-display）：
+ * 引擎每跨過一步邊界就以 TurnInput.onProgress 通知一次，供進度膠囊換句。
+ * 只有步名、沒有分數——膠囊「只顯示步驟，永不顯示分數」的不變式從型別就鎖死。
+ */
+export type TurnStep = "sanitize" | "perceive" | "gate" | "draw" | "save";
+
+/**
  * 本輪輸入。history 是與正典的已記錄偏差：引擎不持有逐輪對話史（SessionState 無此欄），
  * 由呼叫端（ChatPanel）選擇性帶入最近幾輪，供模型延續語氣；不帶也能跑（靠卷宗節錄塊）。
  */
@@ -90,6 +98,21 @@ export interface TurnInput {
   userText: string;
   canvasChanged?: boolean;
   history?: ChatMessage[];
+  /**
+   * 與正典的已記錄偏差（比照 history 先例；決策 2026-07-12 streaming-optimistic-display）：
+   * 五步進度回呼，選填、不接不影響主流程，主簽名（runTurn 的參數與回傳形狀）不變。
+   * 軟上限攔停輪整輪不通知（引擎沒踏進任何一步）；"draw" 只在真的進產圖步才發。
+   * 回呼應為同步輕量操作；引擎會隔離回呼丟出的例外（記一次 progress_hook_error
+   * 後照常走完本輪，審查 G1-4），但回呼自己仍應保持不丟錯。
+   */
+  onProgress?: (step: TurnStep) => void;
+  /**
+   * 與正典的已記錄偏差（同上）：感知回覆的逐字轉送（樂觀顯示）。只有「感知呼叫」的
+   * 文字增量會經過這裡——起草呼叫與紀律重寫呼叫的內部文字一個字都不外流。
+   * 定稿仍以 TurnResult.reply 為準（可能被紀律改寫或退保底），對齊由呼叫端 reconcile。
+   * 例外隔離同 onProgress（審查 G1-4）：丟例外會被引擎接住，不中斷本輪。
+   */
+  onReplyDelta?: (delta: string) => void;
 }
 
 /**
@@ -146,6 +169,8 @@ export interface EngineStreamEvent {
     cacheCreationTokens: number;
   };
   errorMessage?: string;
+  /** 失敗分類（app 端 ApiErrorKind 的鏡像值）；沒帶時翻譯層 fail-closed 走 other。 */
+  errorKind?: TurnErrorKind;
 }
 
 /** ApiClient 的注入鏡像（正典 §4.2；實作在 packages/app，測試給假件）。 */
@@ -154,10 +179,21 @@ export interface ApiPort {
   getSessionUsage(): { totalTokens: number; estimatedUSD: number; exceeded: boolean };
 }
 
+/**
+ * 上畫結果（docs/decisions/2026-07-12-sceneport-async-batch-draw.md）：
+ * completed＝整張畫完；interrupted＝人動筆讓路，如實回報畫到第幾批。
+ * 分批的每一拍都是合法場景，畫布是真相源——中斷仍照實保存當下畫布。
+ */
+export type DrawOutcome =
+  | { status: "completed" }
+  | { status: "interrupted"; drawnBatches: number; totalBatches: number };
+
 /** SceneBridge 的注入鏡像（正典 §4.1；importMermaid 的回傳對引擎是不透明元素陣列）。 */
 export interface ScenePort {
-  importMermaid(mmd: string): Promise<readonly unknown[]>;
-  applySkeleton(sk: readonly unknown[], mode: "draft" | "replace" | "update"): void;
+  /** 只解析與補標記（語意鍵、frame），**絕不上畫**——上畫統一走 applySkeleton（單一畫圖路徑）。 */
+  importMermaid(source: string, catalogId?: string): Promise<readonly unknown[]>;
+  /** 上畫（有節奏器時分批），等畫圖落定才 resolve；引擎必須等它 settle 後才寫卷宗。 */
+  applySkeleton(sk: readonly unknown[], mode: "draft" | "replace" | "update"): Promise<DrawOutcome>;
   readScene(): SceneDigest;
   diffScene(prev: SceneDigest, curr: SceneDigest): SceneDelta;
   /**

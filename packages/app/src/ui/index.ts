@@ -4,14 +4,24 @@ export const UI_SCAFFOLD = true;
 
 // ChatPanel（T-21）：對話面板。
 export { ChatPanel } from "./ChatPanel";
+export { CHAT_COPY } from "./chatPanelTypes";
 export type {
+  ChatMessageAction,
   ChatMessageView,
   ChatPanelHandle,
   ChatPanelProps,
   ChatTurnEvent,
   ChatTurnRequest,
   ChatTurnRunner,
+  TurnStep,
 } from "./chatPanelTypes";
+
+// 進度膠囊（決策 2026-07-12 streaming-optimistic-display）：五步進度的拍板句。
+export { stepLabel } from "./stepCapsule";
+
+// CostLamp（費用修復包，決策 2026-07-12 cost-chip-parameters）：頂欄費用小燈。
+export { CostLamp, costLampAriaLabel } from "./CostLamp";
+export type { CostLampProps } from "./CostLamp";
 
 // CanvasHost（T-22）：畫布宿主。
 export { CanvasHost } from "./CanvasHost";
@@ -43,7 +53,7 @@ export { SettingsKeyPanel } from "./SettingsKeyPanel";
 export type { SettingsKeyPanelProps } from "./SettingsKeyPanel";
 export { SettingsPreferences } from "./SettingsPreferences";
 export type { SettingsPreferencesProps } from "./SettingsPreferences";
-export { DEFAULT_PREFERENCES, SETTINGS_COPY } from "./settingsTypes";
+export { DEFAULT_PREFERENCES, SETTINGS_COPY, sanitizePreferences } from "./settingsTypes";
 export {
   KEY_STORAGE_NOTES,
   REVEAL_IN_FOLDER_LABEL,
@@ -57,6 +67,17 @@ export type {
   PreferencesStore,
   SettingsKeyVault,
 } from "./settingsTypes";
+
+// 佈景主題（決策 2026-07-12 revoke-theme-exemption）：三層 token 的元件層常數與
+// 外觀對應主題的決定性核心。實際色碼住 tokens.css（main.tsx 載入）。
+export {
+  prefersDarkScheme,
+  prefersReducedMotion,
+  resolveTheme,
+  watchSystemDark,
+  TOKENS,
+} from "./theme";
+export type { UiTheme } from "./theme";
 
 // 全域小件（T-24）：斷線橫幅與空狀態引導。
 export { ConnectionBanner } from "./ConnectionBanner";

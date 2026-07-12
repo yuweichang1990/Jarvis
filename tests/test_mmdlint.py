@@ -53,7 +53,11 @@ def test_good_mmd_returns_ok() -> None:
 
 @pytest.mark.slow
 def test_bad_mmd_returns_error() -> None:
-    """錯誤語法 → ok=False，error 非空字串。"""
+    """錯誤語法 → ok=False，error 是白話句、raw 帶 mmdc 英文原文。
+
+    決策 2026-07-12-error-plain-language-layer：error 欄位是翻譯後的白話
+    （進對話），mmdc 的英文原文降到 raw 欄位（留終端當日誌）。
+    """
     assert BAD_MMD.exists(), f"測試前提：fixture 應存在 {BAD_MMD}"
     result = mmdlint.lint_mmd(BAD_MMD)
     assert result["ok"] is False, f"預期 ok=False，實際：{result}"
@@ -61,6 +65,9 @@ def test_bad_mmd_returns_error() -> None:
     # error 應為字串且含有意義（不是空白）
     assert isinstance(result["error"], str)
     assert result["error"].strip()
+    # 白話行不得混入英文原文；原文完整保留在 raw
+    assert "error" not in result["error"].lower(), f"error 應為白話句：{result['error']!r}"
+    assert result["raw"], "raw 應帶 mmdc 原文供日誌"
 
 
 def test_nonexistent_file_returns_error() -> None:

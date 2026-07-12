@@ -35,6 +35,14 @@ describe("五塊配方與快取邊界", () => {
     expect(PERSONA_BLOCK.length).toBeGreaterThan(200);
   });
 
+  it("塊一含收場規則關鍵句（closing-peak-end-reorder：三段固定順序、鉤子是陳述句）", () => {
+    expect(PERSONA_BLOCK).toContain("【收場規則】");
+    expect(PERSONA_BLOCK).toContain("還缺什麼");
+    expect(PERSONA_BLOCK).toContain("最多三條");
+    expect(PERSONA_BLOCK).toContain("下一步鉤子");
+    expect(PERSONA_BLOCK).toContain("陳述句不是問句");
+  });
+
   it("塊二含 StageGuide 的 goal／notGoals／hardRails／referenceQuestions", () => {
     const b2 = buildSystemBlocks(GUIDE, CTX)[1].text;
     for (const s of [GUIDE.goal, GUIDE.notGoals[0], GUIDE.hardRails[0], GUIDE.referenceQuestions[0]]) {

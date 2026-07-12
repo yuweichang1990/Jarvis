@@ -13,9 +13,10 @@ CLI 用法：
     python src/jarvis/scripts/mmdlint.py <file1.mmd> [file2.mmd ...]
     支援 glob 樣式（Windows shell 不自動展開 *，本腳本自行處理）。
 
-    輸出格式（stdout，每檔一行）：
+    輸出格式（stdout，每檔一行；失敗時多補一行原文）：
         <path>: OK
-        <path>: ERROR <一行錯誤摘要>
+        <path>: ERROR <一行白話錯誤摘要>
+        原文：<mmdc 英文原文，僅錯誤來自 mmdc 時>
 
     exit 0  → 全部通過
     exit 1  → 至少一檔失敗
@@ -30,6 +31,15 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Optional
+
+# 確保直接執行時（python mmdlint.py）能找到 lib.error_copy
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+# 錯誤白話翻譯層（決策 2026-07-12-error-plain-language-layer）：
+# mmdc 的英文錯誤翻成白話進對話，原文留給「原文：…」行當日誌。
+from lib.error_copy import RAW_PREFIX, translate_mmdc_error  # noqa: E402
 
 # repo 根目錄（src/jarvis/scripts/mmdlint.py → 3 層上去）
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -83,9 +93,10 @@ def lint_mmd(path: str | Path, mmdc_cmd: list[str] | None = None) -> dict:
                   None 時自動從 node_modules 或 npx 尋找。
 
     Returns:
-        {"ok": bool, "error": str | None}
-        ok=True, error=None  → 語法正確（mmdc exit 0 且 SVG 存在）
-        ok=False, error=<str> → 語法錯誤或環境問題（error 是一行摘要）
+        {"ok": bool, "error": str | None, "raw": str | None}
+        ok=True,  error=None  → 語法正確（mmdc exit 0 且 SVG 存在）
+        ok=False, error=<str> → 語法錯誤或環境問題（error 是一行白話摘要；
+                                錯誤來自 mmdc 原文時，raw 帶英文原文供日誌）
 
     Raises:
         RuntimeError: mmdc_cmd=None 且環境找不到 mmdc 時
@@ -95,9 +106,9 @@ def lint_mmd(path: str | Path, mmdc_cmd: list[str] | None = None) -> dict:
 
     # 檔案不存在：直接回傳，不用啟動 mmdc
     if not p.exists():
-        return {"ok": False, "error": f"檔案不存在：{p}"}
+        return {"ok": False, "error": f"檔案不存在：{p}", "raw": None}
     if not p.is_file():
-        return {"ok": False, "error": f"路徑不是一般檔案：{p}"}
+        return {"ok": False, "error": f"路徑不是一般檔案：{p}", "raw": None}
 
     # 決定用哪個 mmdc 指令
     cmd_prefix = mmdc_cmd if mmdc_cmd is not None else _find_mmdc_cmd()
@@ -114,7 +125,7 @@ def lint_mmd(path: str | Path, mmdc_cmd: list[str] | None = None) -> dict:
         try:
             raw = p.read_bytes()
         except OSError as exc:
-            return {"ok": False, "error": f"讀取失敗：{exc}"}
+            return {"ok": False, "error": f"讀取失敗：{exc}", "raw": None}
         if raw.startswith(b"\xef\xbb\xbf"):
             stripped = Path(tmp) / f"bom-stripped-{p.name}"
             stripped.write_bytes(raw[3:])
@@ -132,13 +143,13 @@ def lint_mmd(path: str | Path, mmdc_cmd: list[str] | None = None) -> dict:
                 timeout=120,
             )
         except subprocess.TimeoutExpired:
-            return {"ok": False, "error": "mmdc 渲染逾時（超過 120 秒）"}
+            return {"ok": False, "error": "mmdc 渲染逾時（超過 120 秒）", "raw": None}
         except (OSError, FileNotFoundError) as exc:
-            return {"ok": False, "error": f"mmdc 啟動失敗：{exc}"}
+            return {"ok": False, "error": f"mmdc 啟動失敗：{exc}", "raw": None}
 
         # 成功條件：exit 0 且 SVG 檔案確實被寫出
         if proc.returncode == 0 and out_svg.exists():
-            return {"ok": True, "error": None}
+            return {"ok": True, "error": None, "raw": None}
 
         # 失敗 → 從 stderr 與 stdout 提取第一行有用的錯誤訊息
         combined = "\n".join(filter(None, [proc.stderr, proc.stdout]))
@@ -153,7 +164,9 @@ def lint_mmd(path: str | Path, mmdc_cmd: list[str] | None = None) -> dict:
         if len(summary) > 300:
             summary = summary[:297] + "..."
 
-        return {"ok": False, "error": summary}
+        # mmdc 的英文原文翻成白話（決定性映射，認不得就誠實回通用句）；
+        # 原文放 raw，由 CLI 印成「原文：…」行留在終端當日誌。
+        return {"ok": False, "error": translate_mmdc_error(summary), "raw": summary}
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -209,6 +222,8 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"{p}: OK")
         else:
             print(f"{p}: ERROR {result['error']}")
+            if result.get("raw"):
+                print(f"{RAW_PREFIX}{result['raw']}")
             any_fail = True
 
     return 1 if any_fail else 0

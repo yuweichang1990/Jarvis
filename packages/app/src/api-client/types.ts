@@ -65,6 +65,13 @@ export interface SessionUsage {
   totalTokens: number;
   estimatedUSD: number;
   exceeded: boolean;
+  /**
+   * 估價失敗的 fail-closed 標記（查不到牌價時翻真，之後整場維持真）。
+   * exceeded 已把它算進去（估不出花費一律當超限）；另外單獨外露是給 UI 分流用——
+   * 估價失敗時「再花 5 美元」晶片是永遠兌現不了的承諾（每按一次上限加 5、
+   * 但 exceeded 永遠是真），組裝層據此改給白話說明、不長晶片（審查修正 2026-07-13）。
+   */
+  estimationFailed: boolean;
 }
 
 /** 金鑰供應介面：正式版由 KeyVault（T-20）實作；本卡先以注入樁使用。 */

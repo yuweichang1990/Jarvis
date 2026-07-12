@@ -2,7 +2,9 @@
 // contract.excalidraw.test.ts）鎖模組匯出面與 convertToExcalidrawElements 純資料行為；
 // 這裡收口必須真瀏覽器才能驗的三件事：
 //   1. excalidrawAPI 控制柄實例的 updateScene 與 getSceneElements 往返一致；
-//   2. parseMermaidToExcalidraw 對五種原生圖型的真解析（經 importMermaid 上畫）；
+//   2. parseMermaidToExcalidraw 對五種原生圖型的真解析——importMermaid 現在只解析＋補鍵
+//      （不上畫，決策 2026-07-12 sceneport-async-batch-draw），要接著 await applySkeleton
+//      把補鍵骨架真的畫上畫布，再讀場景驗證；
 //   3. exportToSvg／exportToBlob 的真匯出（SVG 有內容、PNG 有位元組）。
 // 對應 06-tasks T-17 卡「四條合約測試防 0.x 破壞性升版」的真渲染側另一半。
 // 測試掛鉤走 app 主殼的 e2e 縫（src/app-shell/AppShell.tsx，僅測試模式啟用）。
@@ -40,18 +42,22 @@ test("合約 1：updateScene 與 getSceneElements 往返一致", async ({ page }
 });
 
 for (const [kind, mmd] of Object.entries(NATIVE_SAMPLES)) {
-  test(`合約 2（${kind}）：mermaid 真解析可轉入畫布成為元素`, async ({ page }) => {
+  test(`合約 2（${kind}）：mermaid 真解析＋applySkeleton 可轉入畫布成為元素`, async ({ page }) => {
     await openApp(page);
     await waitForCanvas(page);
     const result = await page.evaluate(async (source) => {
       const h = (window as unknown as { __jarvisTest: unknown }).__jarvisTest as {
         importMermaid(m: string): Promise<unknown[]>;
+        applySkeleton(sk: unknown, mode: string): Promise<{ status: string }>;
         readScene(): { nodes: unknown[] };
       };
+      // importMermaid 只解析＋補鍵；真的上畫要等 applySkeleton 落定（畫完才 resolve）。
       const skeletons = await h.importMermaid(source);
-      return { skeletons: skeletons.length, nodes: h.readScene().nodes.length };
+      const outcome = await h.applySkeleton(skeletons, "draft");
+      return { skeletons: skeletons.length, status: outcome.status, nodes: h.readScene().nodes.length };
     }, mmd);
     expect(result.skeletons).toBeGreaterThan(0);
+    expect(result.status).toBe("completed");
     expect(result.nodes).toBeGreaterThan(0);
   });
 }

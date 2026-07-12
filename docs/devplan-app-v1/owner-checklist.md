@@ -46,4 +46,4 @@
 
 ## G. 機器側遺留小卡（不擋發版，擇期開新對話處理）
 
-分批上畫節奏接引擎（ScenePort 改非同步契約）、引擎 AbortSignal（真掐斷串流）、CI 秘密掃描工具（gitleaks 類）、diagrams.json 格式收斂（mermaidDraft 欄位，04-data §7）、技能形態落盤每輪感知訊號（建立逐輪基準）。
+~~分批上畫節奏接引擎（ScenePort 改非同步契約）~~（2026-07-12 已完成，見 [sceneport-async-batch-draw 決策](../decisions/2026-07-12-sceneport-async-batch-draw.md)）、引擎 AbortSignal（真掐斷串流）、CI 秘密掃描工具（gitleaks 類）、diagrams.json 格式收斂（mermaidDraft 欄位，04-data §7）、技能形態落盤每輪感知訊號（建立逐輪基準）。

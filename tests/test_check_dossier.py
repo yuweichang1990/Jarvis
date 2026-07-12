@@ -565,3 +565,46 @@ def _make_minimal_dossier(dossier: Path, catalog: dict) -> None:
 
     # intent.md
     (dossier / "intent.md").write_text("## 意圖概述\n\n工具借用。", encoding="utf-8")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# D-lint 違規要保留 mmdc 原文（raw）供日誌
+# （決策 2026-07-12-error-plain-language-layer：detail 白話、raw 原文）
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestDLintRawChannel:
+    """check_d_lint 直接呼叫（monkeypatch 掉 mmdlint，免裝 mmdc、跑得快）。"""
+
+    def _run_with_fake_lint(self, tmp_path, monkeypatch, fake_result: dict) -> list:
+        import mmdlint
+
+        diagrams = tmp_path / "diagrams"
+        diagrams.mkdir()
+        (diagrams / "00-bridge.mmd").write_text("flowchart TD", encoding="utf-8")
+        monkeypatch.setattr(mmdlint, "lint_mmd", lambda _p: dict(fake_result))
+        return cd.check_d_lint(tmp_path, {"diagrams/00-bridge.mmd": {}})
+
+    def test_lint_violation_records_raw(self, tmp_path, monkeypatch):
+        """mmdc 給了英文原文 → 違規多帶 raw 欄位，detail 維持白話。"""
+        violations = self._run_with_fake_lint(tmp_path, monkeypatch, {
+            "ok": False,
+            "error": "第 2 行的圖語法寫錯了，修這行再交一次",
+            "raw": "Parse error on line 2: got 'PS'",
+        })
+        assert len(violations) == 1
+        v = violations[0]
+        assert v["rule"] == "D-lint"
+        assert "第 2 行的圖語法寫錯了" in v["detail"]
+        assert "Parse error" not in v["detail"], "英文原文不得混進白話 detail"
+        assert v["raw"] == "Parse error on line 2: got 'PS'"
+
+    def test_lint_violation_without_raw_omits_key(self, tmp_path, monkeypatch):
+        """沒有原文（例如檔案讀取失敗）→ 不帶 raw 鍵，維持原本三欄形狀。"""
+        violations = self._run_with_fake_lint(tmp_path, monkeypatch, {
+            "ok": False,
+            "error": "mmdc 渲染逾時（超過 120 秒）",
+            "raw": None,
+        })
+        assert len(violations) == 1
+        assert "raw" not in violations[0]

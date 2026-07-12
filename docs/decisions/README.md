@@ -33,3 +33,11 @@
 | 2026-07-10 | session schema 圖條目 v1/v2 並收＋lastSceneDigest 存放欄（審查追補，主 agent 裁決、待擁有者知悉） | [2026-07-10-session-schema-diagrams-v2.md](2026-07-10-session-schema-diagrams-v2.md) |
 | 2026-07-10 | report_signals 補 tension／challengeAnswered 欄位，補完 app 形態質詰生命週期（審查追補，主 agent 裁決、待擁有者知悉） | [2026-07-10-report-signals-tension.md](2026-07-10-report-signals-tension.md) |
 | 2026-07-11 | 三平台指示：支援 Windows／Android／iOS、共用部分抽平台移植層、Android 提前、Windows 殼另立 ADR-15 | [2026-07-11-three-platform-mandate.md](2026-07-11-three-platform-mandate.md) |
+| 2026-07-12 | 按 99 號調研報告落地第一批表達層功能（七項）；狀態外化光譜等留待原型驗證 | [2026-07-12-expression-layer-batch1.md](2026-07-12-expression-layer-batch1.md) |
+| 2026-07-12 | 收場峰終重排：照實列缺不刪，最後一句改為成就＋低門檻下一步鉤子 | [2026-07-12-closing-peak-end-reorder.md](2026-07-12-closing-peak-end-reorder.md) |
+| 2026-07-12 | ScenePort 改可等待契約啟用分批上畫；中斷照實保存當下畫布 | [2026-07-12-sceneport-async-batch-draw.md](2026-07-12-sceneport-async-batch-draw.md) |
+| 2026-07-12 | 缺金鑰引路：驗鑰通過即自動續送一次（延遲執行，非自動重試） | [2026-07-12-key-onboarding-auto-resume.md](2026-07-12-key-onboarding-auto-resume.md) |
+| 2026-07-12 | 錯誤白話翻譯層：原文進日誌、白話進對話，決定性映射 fail-closed | [2026-07-12-error-plain-language-layer.md](2026-07-12-error-plain-language-layer.md) |
+| 2026-07-12 | 收回佈景主題 v1 豁免：外觀偏好接深色模式、三層 token、慣用手最小鏡像 | [2026-07-12-revoke-theme-exemption.md](2026-07-12-revoke-theme-exemption.md) |
+| 2026-07-12 | 費用晶片參數：一檔加 5 美元、八成轉黃、超限或估價失敗亮紅 | [2026-07-12-cost-chip-parameters.md](2026-07-12-cost-chip-parameters.md) |
+| 2026-07-12 | 逐字串流採樂觀顯示，紀律改寫時整段替換；膠囊四句定稿 | [2026-07-12-streaming-optimistic-display.md](2026-07-12-streaming-optimistic-display.md) |

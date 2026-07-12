@@ -5,7 +5,8 @@
 //
 // 為什麼要注入而不直接呼叫：真 mermaid 解析需要瀏覽器 DOM（比照 T-17），所以「把 .mmd
 // 轉成場景與 SVG」這件事包成一個注入的 convert 函式——單元層給假件、真件由組裝層接
-// scene-bridge（importMermaid → 讀場景 → exportScene）。檔案系統同理以假件可測。
+// scene-bridge（importMermaid 解析補鍵 → await applySkeleton 上畫 → 讀場景 → exportScene；
+// 2026-07-12 起 importMermaid 只解析不上畫，上畫走 applySkeleton 單一路徑）。檔案系統同理以假件可測。
 //
 // mermaidDraft 記錄慣例（審查 M2，主 agent 裁決）：04-data §6.2 說「原 .mmd 路徑記入
 // mermaidDraft」；本模組落盤的 diagrams.json 形狀刻意沿用 dossier-writer（T-18）的
@@ -36,7 +37,8 @@ export interface MigrationFsLike {
 
 /**
  * 把一張 Mermaid 圖轉入畫布並交出「規範化前的場景 JSON」與「重出的 SVG」的注入邊界。
- * 真件（組裝層）：對一塊乾淨畫布呼叫 scene-bridge 的 importMermaid(mmd, {catalogId})，
+ * 真件（組裝層）：對一塊乾淨畫布呼叫 scene-bridge 的 importMermaid(mmd, {catalogId})
+ * 取得補鍵後的骨架（只解析、不上畫），await applySkeleton(骨架, "draft") 上畫落定後，
  * 讀回場景元素組成完整場景，再 exportScene("svg")；每張圖要在獨立畫布上轉，彼此不疊。
  */
 export type MermaidConverter = (input: {

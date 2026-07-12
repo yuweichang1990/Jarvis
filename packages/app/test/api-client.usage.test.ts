@@ -60,7 +60,12 @@ async function drain(iter: AsyncIterable<unknown>): Promise<void> {
 describe("getSessionUsage：常駐累計與估價（護欄二）", () => {
   it("初始為零、未超限", () => {
     const client = createApiClient({ keyProvider: async () => FAKE_KEY, sdkFactory: makeMockSdk([[]]).factory });
-    expect(client.getSessionUsage()).toEqual({ totalTokens: 0, estimatedUSD: 0, exceeded: false });
+    expect(client.getSessionUsage()).toEqual({
+      totalTokens: 0,
+      estimatedUSD: 0,
+      exceeded: false,
+      estimationFailed: false,
+    });
   });
 
   it("一次 flagship 呼叫後照牌價估算：in $5/M、out $25/M、cacheRead 為 in 的一折", async () => {
@@ -159,6 +164,9 @@ describe("牌價表與入帳防呆（審查 MEDIUM-2）", () => {
     expect(events).toEqual(["error"]);
     const usage = client.getSessionUsage();
     expect(usage.exceeded).toBe(true); // 估不出花費時寧可保守要求先問再續
+    // 估價失敗的旗標單獨外露（審查修正 2026-07-13）：UI 據此不長「再花 5 美元」晶片
+    // （那是永遠兌現不了的承諾），改給白話說明。
+    expect(usage.estimationFailed).toBe(true);
   });
 });
 

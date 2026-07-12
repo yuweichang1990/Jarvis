@@ -12,10 +12,13 @@ import { sanitize } from "../sanitize";
 import { fallbackQuestion, type StageGuideDoc } from "../stageGuideCore";
 import { SchemaValidationError, validate } from "../validate";
 import { checkDiscipline } from "./discipline";
+import { describeTurnError } from "./errorCopy";
 import {
   diagramFailureReply,
   dossierFailureNote,
   draftInterruptedReply,
+  drawInterruptedBeforeStartReply,
+  drawInterruptedByHumanReply,
   renderFallbackTable,
 } from "./fallbacks";
 import { buildDraftBlocks, buildSystemBlocks } from "./promptRecipe";
@@ -31,6 +34,7 @@ import { MATURITY_GATE } from "./types";
 import type {
   ChatMessage,
   DiagramEntry,
+  DrawOutcome,
   Engine,
   EngineConfig,
   EngineDeps,
@@ -40,6 +44,7 @@ import type {
   SkeletonDraft,
   TurnInput,
   TurnResult,
+  TurnStep,
 } from "./types";
 
 // 顯式具名匯出（不 export *）：Card／DiagramEntry／CatalogEntry 等共用型別由
@@ -50,6 +55,7 @@ export type {
   AssetsPort,
   ChatMessage,
   DossierPort,
+  DrawOutcome,
   Engine,
   EngineConfig,
   EngineDeps,
@@ -69,7 +75,10 @@ export type {
   ToolDefinition,
   TurnInput,
   TurnResult,
+  TurnStep,
 } from "./types";
+export { describeTurnError } from "./errorCopy";
+export type { TurnErrorKind } from "./errorCopy";
 export { checkDiscipline } from "./discipline";
 export type { DisciplineViolation } from "./disciplineTypes";
 export {
@@ -81,7 +90,10 @@ export {
 export { emitDiagramTool, reportSignalsTool } from "./toolMount";
 export { PERSONA_BLOCK } from "./persona";
 
-/** 模型呼叫失敗（§7「API 呼叫失敗」列）：如實報錯、絕不自動重試；訊息已遮罩金鑰樣式。 */
+/**
+ * 模型呼叫失敗（§7「API 呼叫失敗」列）：絕不自動重試。訊息是錯誤白話層的固定模板
+ * （errorCopy.ts），原文（遮罩金鑰樣式後）進 log 通道的 api_error 事件，不進對話。
+ */
 export class EngineTurnError extends Error {
   constructor(message: string) {
     super(message);
@@ -107,14 +119,70 @@ const DEFAULT_CONFIG: EngineConfig = {
 /** 追加在成功產圖回覆後的固定交付句（05-flows §3.b 的話術）。 */
 const DIAGRAM_DELIVERED_LINE = "我把剛剛聊的整理成一張圖，畫在右邊了。";
 
+/**
+ * 費用護欄三警告的機器穩定前綴（跨套件合約）：app 的 turnDriver 據此把這則警告
+ * 轉成「再花約 5 美元繼續」晶片，原文永不給人看（決策 2026-07-12 cost-chip-parameters）。
+ * 改這個字串等於改合約——app 側的翻譯咽喉會跟著失效，請一起改並跑兩邊測試。
+ */
+export const SOFT_LIMIT_WARNING_PREFIX = "soft_limit_exceeded";
+
 const REWRITE_INSTRUCTION =
   "你上一句違反了對話紀律。請把同樣的意思重寫成一句合規的話：至多一個問句、" +
   "不宣告任何模式或階段切換、不列超過三個圖名、不要求使用者按名稱選圖。只輸出重寫後的話。";
 
-interface DrawOutcome {
+interface DrawCommitResult {
   reply: string;
   writes: string[];
   diagramsAfter?: DiagramEntry[];
+}
+
+/**
+ * C1：條目隨本次草稿刷新（近似出生紀錄不得過時）——標題取 draft.title（FR-40），
+ * update 軌（強制 skeleton）帶新 approxNote 且移除過時的 mermaidDraft；
+ * sceneFile 與 exports 沿用舊條目（場景檔路徑不因更新而變）。純函式、不可變寫法。
+ */
+function buildDiagramEntry(
+  primaryId: string,
+  stale: DiagramEntry | undefined,
+  draft: SkeletonDraft,
+): DiagramEntry {
+  return {
+    catalogId: primaryId,
+    name: draft.title,
+    sceneFile: stale?.sceneFile ?? `diagrams/${primaryId}.scene.json`,
+    exports: stale?.exports ?? { svg: `diagrams/${primaryId}.svg` },
+    ...(draft.format === "mermaid"
+      ? { mermaidDraft: draft.source }
+      : { approxNote: draft.approxNote }),
+  };
+}
+
+/**
+ * 回呼隔離（審查 G1-4）：onProgress／onReplyDelta 是 UI 掛的旁聽 hook，丟例外不得
+ * 毀掉整輪——尤其可能發生在 commit 之後，會把已成功的一輪偽裝成失敗。這裡把兩個
+ * hook 都包上 try/catch：接住例外、每輪至多記一次 progress_hook_error、照常繼續。
+ */
+function isolateTurnHooks(
+  input: TurnInput,
+  log: (event: string, detail: string) => void,
+): { onProgress: (step: TurnStep) => void; onReplyDelta?: (delta: string) => void } {
+  let logged = false;
+  const guard = <A>(fn: ((arg: A) => void) | undefined): ((arg: A) => void) | undefined => {
+    if (fn === undefined) return undefined;
+    return (arg: A) => {
+      try {
+        fn(arg);
+      } catch (e) {
+        if (logged) return;
+        logged = true;
+        log("progress_hook_error", mask(String(e)));
+      }
+    };
+  };
+  return {
+    onProgress: guard<TurnStep>(input.onProgress) ?? (() => undefined),
+    onReplyDelta: guard<string>(input.onReplyDelta),
+  };
 }
 
 export function createEngine(deps: EngineDeps): Engine {
@@ -171,6 +239,22 @@ export function createEngine(deps: EngineDeps): Engine {
     return second;
   }
 
+  /**
+   * 上畫（單一畫圖路徑）：mermaid 先解析成骨架（importMermaid 只解析不畫）再統一走
+   * applySkeleton，兩軌各恰好上畫一次；等分批畫圖 settle 後才回報結果。
+   */
+  async function paintDraft(
+    draft: SkeletonDraft,
+    mode: "draft" | "update",
+    catalogId: string,
+  ): Promise<DrawOutcome> {
+    if (draft.format === "mermaid") {
+      const elements = await deps.scene.importMermaid(draft.source, catalogId);
+      return deps.scene.applySkeleton(elements, "draft");
+    }
+    return deps.scene.applySkeleton(draft.elements, mode);
+  }
+
   /** 步驟四：對選定那一張圖發起草呼叫、上畫、同輪落盤。任何一環失敗走 §7 保底鏈。 */
   async function drawAndCommit(
     state: SessionState,
@@ -178,8 +262,8 @@ export function createEngine(deps: EngineDeps): Engine {
     baseReply: string,
     messages: ChatMessage[],
     guide: StageGuideDoc,
-  ): Promise<DrawOutcome> {
-    const none: DrawOutcome = { reply: baseReply, writes: [] };
+  ): Promise<DrawCommitResult> {
+    const none: DrawCommitResult = { reply: baseReply, writes: [] };
     let primary;
     try {
       primary = route(
@@ -233,32 +317,51 @@ export function createEngine(deps: EngineDeps): Engine {
       log("draft_invalid", "跨輪更新必須走帶語意鍵的 skeleton 路徑（ADR-12 軌二）");
       return { ...none, reply: diagramFailureReply(baseReply, renderFallbackTable(draft)) };
     }
+    // 等上畫 settle（分批時含全部批次或讓路點）後才刷新條目與落盤——畫布先定，卷宗才記。
+    let outcome: DrawOutcome;
     try {
-      if (draft.format === "mermaid") {
-        const elements = await deps.scene.importMermaid(draft.source);
-        deps.scene.applySkeleton(elements, "draft");
-      } else {
-        deps.scene.applySkeleton(draft.elements, mode);
-      }
+      outcome = await paintDraft(draft, mode, primary.id);
     } catch (e) {
       log("scene_apply_failed", mask(String(e)));
       return { ...none, reply: diagramFailureReply(baseReply, renderFallbackTable(draft)) };
     }
+    // 人動筆讓路（interrupted）：照樣落盤——分批的每一拍都是合法場景，畫布是真相源；
+    // 對話如實補一句「畫到第幾段停了」（docs/decisions/2026-07-12-sceneport-async-batch-draw.md）。
+    return commitOutcome(state, prelim, baseReply, draft, primary.id, stale, outcome);
+  }
 
-    // C1：條目隨本次草稿刷新（近似出生紀錄不得過時）——標題取 draft.title（FR-40），
-    // update 軌（強制 skeleton）帶新 approxNote 且移除過時的 mermaidDraft；
-    // sceneFile 與 exports 沿用舊條目（場景檔路徑不因更新而變）。不可變寫法：原位替換。
-    const entry: DiagramEntry = {
-      catalogId: primary.id,
-      name: draft.title,
-      sceneFile: stale?.sceneFile ?? `diagrams/${primary.id}.scene.json`,
-      exports: stale?.exports ?? { svg: `diagrams/${primary.id}.svg` },
-      ...(draft.format === "mermaid"
-        ? { mermaidDraft: draft.source }
-        : { approxNote: draft.approxNote }),
-    };
+  /** 步驟四後半：組回覆句、刷新條目、同輪落盤（畫布已定，卷宗才記）。 */
+  async function commitOutcome(
+    state: SessionState,
+    prelim: SessionState,
+    baseReply: string,
+    draft: SkeletonDraft,
+    primaryId: string,
+    stale: DiagramEntry | undefined,
+    outcome: DrawOutcome,
+  ): Promise<DrawCommitResult> {
+    const none: DrawCommitResult = { reply: baseReply, writes: [] };
+    // 0 批中斷（審查 G1-3）：讓路發生在第一批上畫之前，畫布上根本沒有這張圖——
+    // 條目不記、整批不 commit（fail-closed），對話誠實說還沒畫上、不帶交付句。
+    if (outcome.status === "interrupted" && outcome.drawnBatches === 0) {
+      log("draw_interrupted_by_human", "分批上畫在第一批之前就讓路，畫布上沒有這張圖，卷宗不記條目");
+      return { ...none, reply: drawInterruptedBeforeStartReply(baseReply) };
+    }
+    const deliveredReply =
+      outcome.status === "interrupted"
+        ? drawInterruptedByHumanReply(baseReply, outcome.drawnBatches, outcome.totalBatches)
+        : `${baseReply}\n\n${DIAGRAM_DELIVERED_LINE}`;
+    // 審查 G1-2：這裡只記「讓路」這個事實；「照實入卷」是 commit 的結果，
+    // 等 commit 成功後另記一條 draw_interrupted_committed，不在落盤前預言成功。
+    if (outcome.status === "interrupted") {
+      log(
+        "draw_interrupted_by_human",
+        `分批上畫在第 ${outcome.drawnBatches}／${outcome.totalBatches} 段讓路`,
+      );
+    }
+    const entry = buildDiagramEntry(primaryId, stale, draft);
     const diagramsAfter = stale
-      ? (state.diagrams ?? []).map((d) => (d.catalogId === primary.id ? entry : d))
+      ? (state.diagrams ?? []).map((d) => (d.catalogId === primaryId ? entry : d))
       : [...(state.diagrams ?? []), entry];
     try {
       const { written } = await deps.dossier.commitPlan({
@@ -266,19 +369,26 @@ export function createEngine(deps: EngineDeps): Engine {
         diagrams: diagramsAfter,
         session: { ...prelim, diagrams: diagramsAfter },
       });
+      if (outcome.status === "interrupted") {
+        log("draw_interrupted_committed", "中斷當下的畫布照實入卷");
+      }
       return {
-        reply: `${baseReply}\n\n${DIAGRAM_DELIVERED_LINE}`,
+        reply: deliveredReply,
         writes: written,
         diagramsAfter,
       };
     } catch (e) {
+      // 審查 G1-2：沒記成的提醒「包在」已組好的回覆外——中斷輪的停手句（畫到第幾段）
+      // 與完成輪的交付句都保留（那張圖真的在畫布上），只是卷宗這輪沒記成。
       log("dossier_failed", mask(String(e)));
-      return { ...none, reply: dossierFailureNote(baseReply) };
+      return { ...none, reply: dossierFailureNote(deliveredReply) };
     }
   }
 
   async function runTurn(state: SessionState, input: TurnInput): Promise<TurnResult> {
     const warnings: string[] = [];
+    // G1-4 回呼隔離：UI 掛的 hook 丟例外不得毀掉整輪（接住、記一次、繼續）。
+    const hooks = isolateTurnHooks(input, log);
     const priorSignal = {
       phase: state.phase,
       intentCategory: state.intentCategory,
@@ -292,14 +402,18 @@ export function createEngine(deps: EngineDeps): Engine {
         reply: `這場已經花了約 ${usage.estimatedUSD.toFixed(2)} 美元，到了單場提醒上限。要繼續嗎？`,
         signal: priorSignal,
         dossierWrites: [],
-        warnings: ["soft_limit_exceeded：等待使用者明確點頭才繼續呼叫模型"],
+        warnings: [`${SOFT_LIMIT_WARNING_PREFIX}：等待使用者明確點頭才繼續呼叫模型`],
       };
     }
 
     // 步驟一：清洗（不變式 9、15——打字、語音、貼文都走同一條 userText 通道）。
+    // 五步進度（決策 2026-07-12 streaming-optimistic-display）：每跨一步邊界通知一次；
+    // 上面的軟上限攔停輪已經 return，整輪一步都不報（引擎沒踏進任何一步）。
+    hooks.onProgress("sanitize");
     const cleaned = sanitize(input.userText);
 
     // 步驟二前置：畫布有變時讀回場景（05-flows §3.c）。
+    hooks.onProgress("perceive");
     let digest: SceneDigest | undefined;
     let delta: SceneDelta | undefined;
     if (input.canvasChanged) {
@@ -320,6 +434,8 @@ export function createEngine(deps: EngineDeps): Engine {
       scene: digest ? { digest, delta } : undefined,
     });
     const messages: ChatMessage[] = [...(input.history ?? []), { role: "user", content: cleaned.text }];
+    // 逐字外流「只」接在感知呼叫上（樂觀顯示）：起草（drawAndCommit）與紀律重寫
+    // （applyDiscipline）各自的 collectStream 都不掛 sink，內部文字一個字都不外流。
     const perception = await collectStream(
       deps.api.streamMessage({
         tier: cfg.dialogueTier,
@@ -328,9 +444,13 @@ export function createEngine(deps: EngineDeps): Engine {
         tools: [reportSignalsTool()],
         maxTokens: cfg.dialogueMaxTokens,
       }),
+      hooks.onReplyDelta,
     );
     if (perception.error) {
-      throw new EngineTurnError(`模型呼叫失敗：${mask(perception.error)}（本輪未存狀態，重試由你決定）`);
+      // 錯誤白話層：原文（遮罩金鑰）進日誌，對話只給分類對應的白話模板；本輪未存狀態，
+      // 重試由人決定（絕不自動重試）。
+      log("api_error", mask(perception.error));
+      throw new EngineTurnError(describeTurnError(perception.errorKind));
     }
 
     const { signal, valid, tension, tensionInvalid, challengeAnswered } = extractSignal(
@@ -372,6 +492,7 @@ export function createEngine(deps: EngineDeps): Engine {
     }
 
     // 步驟三＋四：三軸皆達門檻才產圖（FR-8）；路由選圖在 LLM 之外（ADR-1）。
+    hooks.onProgress("gate");
     const prelim: SessionState = {
       ...state,
       phase: signal.phase,
@@ -386,6 +507,8 @@ export function createEngine(deps: EngineDeps): Engine {
     let diagramsAfter: DiagramEntry[] | undefined;
     const a = signal.axisMaturity;
     if (valid && a.problemAndAudience >= MATURITY_GATE && a.userFlow >= MATURITY_GATE && a.businessValue >= MATURITY_GATE) {
+      // "draw" 只在真的進產圖步才發——不產圖的回合膠囊在門檻步之後直接收起，不假裝畫圖。
+      hooks.onProgress("draw");
       const outcome = await drawAndCommit(state, prelim, reply, messages, guide);
       reply = outcome.reply;
       writes.push(...outcome.writes);
@@ -393,6 +516,7 @@ export function createEngine(deps: EngineDeps): Engine {
     }
 
     // 步驟五：存狀態——投影過 schema 驗證，驗不過整筆不寫、如實警告（§7 第 12 列）。
+    hooks.onProgress("save");
     const newState: SessionState = {
       ...prelim,
       diagrams: diagramsAfter ?? state.diagrams,
@@ -404,7 +528,9 @@ export function createEngine(deps: EngineDeps): Engine {
       const saved = await deps.dossier.saveSession(projection, digest);
       writes.push(...saved.written);
     } catch (e) {
-      warnings.push(`session 這輪沒存成（下輪以最後一份合法狀態還原）：${mask(String((e as Error).message))}`);
+      // 錯誤白話層：警告用固定白話句，ajv 等原文（遮罩金鑰）只進日誌。
+      log("session_save_failed", mask(String((e as Error).message)));
+      warnings.push("這一輪的進度沒存成，下一輪會從上次存好的地方接續。");
     }
 
     return {

@@ -278,12 +278,17 @@ class TestCLI:
         assert proc.returncode == 3
 
     def test_exit_2_on_invalid_signal_phase(self) -> None:
-        """訊號 phase 非法 → exit 2。"""
+        """訊號 phase 非法 → exit 2；stderr 走兩行制信封（白話行含欄位路徑＋原文行）。"""
         proc = self._run(
             '{"phase":"nope","intentCategory":"unclear",'
             '"axisMaturity":{"problemAndAudience":0.1,"userFlow":0.1,"businessValue":0.1}}'
         )
         assert proc.returncode == 2
+        lines = [ln for ln in proc.stderr.splitlines() if ln.strip()]
+        assert len(lines) == 2, f"stderr 應為兩行制信封：{proc.stderr!r}"
+        assert "$.phase" in lines[0], "白話行必須保留出錯欄位路徑"
+        assert "is not one of" not in lines[0], "英文原文不得出現在白話行"
+        assert lines[1].startswith("原文："), "第二行是原文日誌行"
 
     def test_help_shows_minimal_example_and_schema_pointer(self) -> None:
         """--help 要給「最小可用範例」＋指向 schema 定義檔（新手照抄就能跑）。
@@ -357,3 +362,73 @@ class TestFR43ArchContextGuarantee:
             ]["id"]
             == "high-level-arch"
         )
+
+
+# ---------------------------------------------------------------------------
+# 情境十：載入輔助的錯誤訊息走白話兩行制信封
+# （決策 2026-07-12-error-plain-language-layer：白話行＋「原文：」行；
+#   例外型別與 exit code 不變，仍是 RouterRuleError）
+# ---------------------------------------------------------------------------
+
+
+from router import load_rules_from_file  # noqa: E402
+
+
+class TestLoadErrorPlainLanguage:
+    def _assert_envelope(self, message: str) -> list[str]:
+        lines = message.splitlines()
+        assert len(lines) == 2, f"應為兩行制信封，實際：{message!r}"
+        assert lines[1].startswith("原文："), f"第二行應為原文行：{lines[1]!r}"
+        return lines
+
+    def test_catalog_missing_file_plain(self, tmp_path: Path) -> None:
+        """catalog 檔不存在 → 白話「讀不到」句（含路徑），原文降到第二行。"""
+        missing = tmp_path / "no-such-catalog.json"
+        with pytest.raises(RouterRuleError) as excinfo:
+            load_catalog_from_file(missing)
+        lines = self._assert_envelope(str(excinfo.value))
+        assert "讀不到" in lines[0]
+        assert str(missing) in lines[0]
+        assert "Errno" not in lines[0]
+
+    def test_catalog_broken_json_plain(self, tmp_path: Path) -> None:
+        """catalog 檔不是合法 JSON → 白話句指出行列位置，英文原文只在第二行。"""
+        bad = tmp_path / "catalog.json"
+        bad.write_text("[{,]", encoding="utf-8")
+        with pytest.raises(RouterRuleError) as excinfo:
+            load_catalog_from_file(bad)
+        lines = self._assert_envelope(str(excinfo.value))
+        assert "JSON 寫壞了" in lines[0]
+        assert str(bad) in lines[0]
+        assert "Expecting" not in lines[0]
+        assert "Expecting" in lines[1]
+
+    def test_catalog_schema_invalid_plain(self, tmp_path: Path) -> None:
+        """catalog JSON 合法但不符 schema → 白話句保留 $ 欄位路徑，原文在第二行。"""
+        bad = tmp_path / "catalog.json"
+        bad.write_text('[{"id": "x"}]', encoding="utf-8")
+        with pytest.raises(RouterRuleError) as excinfo:
+            load_catalog_from_file(bad)
+        lines = self._assert_envelope(str(excinfo.value))
+        assert "$" in lines[0], f"白話句應保留欄位路徑：{lines[0]!r}"
+        assert "資料檢查沒過" in lines[0]
+
+    def test_rules_missing_file_plain(self, tmp_path: Path) -> None:
+        """rules 檔不存在 → 白話「讀不到」句（含路徑）。"""
+        missing = tmp_path / "no-such-rules.json"
+        with pytest.raises(RouterRuleError) as excinfo:
+            load_rules_from_file(missing)
+        lines = self._assert_envelope(str(excinfo.value))
+        assert "讀不到" in lines[0]
+        assert str(missing) in lines[0]
+
+    def test_rules_broken_json_plain(self, tmp_path: Path) -> None:
+        """rules 檔不是合法 JSON → 白話句＋原文行。"""
+        bad = tmp_path / "rules.json"
+        bad.write_text("{{{{", encoding="utf-8")
+        with pytest.raises(RouterRuleError) as excinfo:
+            load_rules_from_file(bad)
+        lines = self._assert_envelope(str(excinfo.value))
+        assert "JSON 寫壞了" in lines[0]
+        assert str(bad) in lines[0]
+        assert "Expecting" not in lines[0]

@@ -16,6 +16,7 @@ import { FileCabinetMarkdown } from "./FileCabinetMarkdown";
 import { useFileCabinet, type FileCabinetProps } from "./FileCabinetStore";
 import { CABINET_COPY } from "./FileCabinetTypes";
 import { REVEAL_IN_FOLDER_LABEL } from "./platformCopy";
+import { TOKENS } from "./theme";
 
 export type { FileCabinetProps } from "./FileCabinetStore";
 
@@ -225,30 +226,32 @@ function ShareFileButton({ onShare }: { onShare: () => void }) {
 }
 
 const styles: Record<string, CSSProperties> = {
-  cabinet: { display: "flex", flexDirection: "column", height: "100%", fontFamily: "system-ui, sans-serif", color: "#1a1a1a" },
-  topbar: { display: "flex", alignItems: "center", gap: 12, padding: "8px 14px", borderBottom: "1px solid #e5e5e5" },
-  back: { border: "none", background: "none", color: "#2d6cdf", fontSize: 14, cursor: "pointer" },
+  cabinet: { display: "flex", flexDirection: "column", height: "100%", fontFamily: "system-ui, sans-serif", color: TOKENS.text },
+  topbar: { display: "flex", alignItems: "center", gap: 12, padding: "8px 14px", borderBottom: `1px solid ${TOKENS.border}` },
+  back: { border: "none", background: "none", color: TOKENS.accentText, fontSize: 14, cursor: "pointer" },
   title: { fontWeight: 700, fontSize: 15 },
-  diagramName: { flex: 1, color: "#666", fontSize: 14 },
-  share: { border: "1px solid #d0d0d0", borderRadius: 8, background: "#fff", padding: "5px 10px", fontSize: 13, cursor: "pointer" },
+  diagramName: { flex: 1, color: TOKENS.textSecondary, fontSize: 14 },
+  share: { border: `1px solid ${TOKENS.borderStrong}`, borderRadius: 8, background: TOKENS.surface, color: TOKENS.text, padding: "5px 10px", fontSize: 13, cursor: "pointer" },
   body: { flex: 1, display: "flex", minHeight: 0 },
-  tree: { width: 240, flexShrink: 0, overflowY: "auto", borderRight: "1px solid #e5e5e5", padding: 8 },
-  emptyDossiers: { color: "#666", fontSize: 14, lineHeight: 1.6, padding: 8 },
-  listingError: { color: "#b3261e", fontSize: 14, lineHeight: 1.6, padding: 8 },
+  tree: { width: 240, flexShrink: 0, overflowY: "auto", borderRight: `1px solid ${TOKENS.border}`, padding: 8 },
+  emptyDossiers: { color: TOKENS.textSecondary, fontSize: 14, lineHeight: 1.6, padding: 8 },
+  listingError: { color: TOKENS.dangerText, fontSize: 14, lineHeight: 1.6, padding: 8 },
   dossier: { marginBottom: 6 },
-  dossierHead: { width: "100%", textAlign: "left", border: "none", background: "none", padding: "6px 4px", fontSize: 14, fontWeight: 600, cursor: "pointer" },
+  dossierHead: { width: "100%", textAlign: "left", border: "none", background: "none", color: TOKENS.text, padding: "6px 4px", fontSize: 14, fontWeight: 600, cursor: "pointer" },
   dossierBody: { paddingLeft: 10 },
-  fileItem: { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", border: "none", background: "none", padding: "5px 6px", fontSize: 14, cursor: "pointer", borderRadius: 6 },
-  invalidItem: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "5px 6px", fontSize: 14, color: "#999" },
-  groupLabel: { padding: "6px 6px 2px", fontSize: 12, color: "#999" },
-  orphan: { fontSize: 11, color: "#8a6d00", background: "#fff6d8", borderRadius: 4, padding: "1px 6px" },
+  fileItem: { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", border: "none", background: "none", color: TOKENS.text, padding: "5px 6px", fontSize: 14, cursor: "pointer", borderRadius: 6 },
+  invalidItem: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "5px 6px", fontSize: 14, color: TOKENS.textMuted },
+  groupLabel: { padding: "6px 6px 2px", fontSize: 12, color: TOKENS.textMuted },
+  orphan: { fontSize: 11, color: TOKENS.warningText, background: TOKENS.warningSurface, borderRadius: 4, padding: "1px 6px" },
   pane: { flex: 1, overflowY: "auto", padding: 20, minWidth: 0 },
-  notice: { marginBottom: 14, padding: "10px 12px", borderRadius: 8, background: "#fdeceb", color: "#b3261e", fontSize: 14, lineHeight: 1.5 },
-  hint: { color: "#888", fontSize: 14 },
+  notice: { marginBottom: 14, padding: "10px 12px", borderRadius: 8, background: TOKENS.dangerSurface, color: TOKENS.dangerText, fontSize: 14, lineHeight: 1.5 },
+  hint: { color: TOKENS.textMuted, fontSize: 14 },
   diagramHead: { display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" },
   diagramTitle: { fontSize: 17, fontWeight: 700 },
-  shareFile: { border: "1px solid #d0d0d0", borderRadius: 8, background: "#fff", padding: "5px 10px", fontSize: 13, cursor: "pointer" },
-  approxNote: { color: "#8a6d00", fontSize: 13, marginBottom: 10 },
+  shareFile: { border: `1px solid ${TOKENS.borderStrong}`, borderRadius: 8, background: TOKENS.surface, color: TOKENS.text, padding: "5px 10px", fontSize: 13, cursor: "pointer" },
+  approxNote: { color: TOKENS.warningText, fontSize: 13, marginBottom: 10 },
   thumbButton: { display: "block", padding: 0, border: "none", background: "none", cursor: "pointer", textAlign: "left", width: "100%" },
-  svg: { maxWidth: "100%", height: "auto", border: "1px solid #eee", borderRadius: 8 },
+  // 縮圖底永遠淺色（匯出物與縮圖鎖淺色底，決策 2026-07-12 revoke-theme-exemption 第 2 條）：
+  // SVG 匯出物是白底產物，深色主題下墊白底才可讀。
+  svg: { maxWidth: "100%", height: "auto", border: `1px solid ${TOKENS.border}`, borderRadius: 8, background: "#ffffff" },
 };

@@ -2,7 +2,12 @@
 // 保底總表（03-interfaces §7）逐列有對應案例。
 
 import { describe, expect, it } from "vitest";
-import { createEngine, EngineTurnError } from "../../src/engine/index";
+import {
+  createEngine,
+  describeTurnError,
+  EngineTurnError,
+  SOFT_LIMIT_WARNING_PREFIX,
+} from "../../src/engine/index";
 import type { SessionState } from "../../src/engine/types";
 import {
   baseState,
@@ -79,12 +84,14 @@ describe("步驟五（存狀態）", () => {
     expect(r.dossierWrites).toContain(".design/session.json");
   });
 
-  it("投影驗不過（value 卡缺 status）：session 不寫、warnings 如實帶出", async () => {
+  it("投影驗不過（value 卡缺 status）：session 不寫、警告用固定白話句、原文進日誌", async () => {
     const b = makeDeps([perceptionEvents()]);
     const st = baseState({ cards: [{ type: "value", title: "省時間" }] });
     const r = await createEngine(b.deps).runTurn(st, INPUT);
     expect(b.dossier.sessions).toHaveLength(0);
-    expect(r.warnings?.length).toBeGreaterThan(0);
+    expect(r.warnings).toEqual(["這一輪的進度沒存成，下一輪會從上次存好的地方接續。"]);
+    expect(b.logs.map((l) => l.event)).toContain("session_save_failed");
+    expect(b.logs.find((l) => l.event === "session_save_failed")?.detail).toBeTruthy();
     expect(r.dossierWrites).not.toContain(".design/session.json");
   });
 });
@@ -112,20 +119,38 @@ describe("感知保底（§7 第 1 列）", () => {
     expect(b.logs.map((l) => l.event)).toContain("perception_fallback");
   });
 
-  it("感知呼叫吐 error 事件：丟 EngineTurnError（訊息遮罩金鑰樣式）、不存狀態", async () => {
+  it("感知呼叫吐 error 事件：訊息＝分類白話模板、原文遮罩後只進日誌、不存狀態", async () => {
     const fakeKey = "sk-ant" + "-api03-abcdef";
-    const b = makeDeps([[{ kind: "error", errorMessage: `401 unauthorized: ${fakeKey}` }]]);
-    await expect(createEngine(b.deps).runTurn(baseState(), INPUT)).rejects.toThrowError(
-      EngineTurnError,
-    );
+    const b = makeDeps([
+      [{ kind: "error", errorMessage: `401 unauthorized: ${fakeKey}`, errorKind: "auth" }],
+    ]);
+    let thrown: Error | undefined;
     try {
-      await createEngine(makeDeps([[{ kind: "error", errorMessage: `boom ${fakeKey}` }]]).deps)
-        .runTurn(baseState(), INPUT);
+      await createEngine(b.deps).runTurn(baseState(), INPUT);
     } catch (e) {
-      expect((e as Error).message).not.toContain(fakeKey);
-      expect((e as Error).message).toContain("sk-ant-***");
+      thrown = e as Error;
     }
+    expect(thrown).toBeInstanceOf(EngineTurnError);
+    expect(thrown?.message).toBe(describeTurnError("auth"));
+    expect(thrown?.message).not.toContain(fakeKey);
+    expect(thrown?.message).not.toContain("401");
+    const apiLog = b.logs.find((l) => l.event === "api_error");
+    expect(apiLog?.detail).toContain("sk-ant-***");
+    expect(apiLog?.detail).not.toContain(fakeKey);
     expect(b.dossier.sessions).toHaveLength(0);
+  });
+
+  it("error 事件沒帶分類：fail-closed 用 other 誠實通用句", async () => {
+    const b = makeDeps([[{ kind: "error", errorMessage: "boom" }]]);
+    let thrown: Error | undefined;
+    try {
+      await createEngine(b.deps).runTurn(baseState(), INPUT);
+    } catch (e) {
+      thrown = e as Error;
+    }
+    expect(thrown).toBeInstanceOf(EngineTurnError);
+    expect(thrown?.message).toBe(describeTurnError(undefined));
+    expect(b.logs.find((l) => l.event === "api_error")?.detail).toContain("boom");
   });
 });
 
@@ -264,6 +289,95 @@ describe("步驟三＋四：產圖輪（05-flows §3.b）", () => {
     const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
     await createEngine(b.deps).runTurn(baseState(), INPUT);
     expect(b.api.calls).toHaveLength(2);
+    expect(b.dossier.commits).toHaveLength(1);
+  });
+
+  it("Mermaid 單一畫圖路徑：importMermaid 帶 catalogId 只解析、applySkeleton 恰一次（修雙重上畫）", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    const r = await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(b.scene.importCalls).toEqual([{ source: MERMAID_DRAFT.source, catalogId: "bridge" }]);
+    expect(b.scene.applyCalls).toEqual([{ mode: "draft", count: 2 }]);
+    expect(r.reply).toContain("畫在右邊"); // completed：交付句照常
+  });
+
+  it("commitPlan 嚴格在 applySkeleton settle 之後（畫布先定、卷宗才記）", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(b.order).toEqual(["apply_settled", "commit"]);
+  });
+
+  it("分批上畫被人動筆打斷（interrupted）：附拍板停手句、照樣落盤（每一拍都是合法場景）", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    b.scene.nextOutcome = { status: "interrupted", drawnBatches: 2, totalBatches: 5 };
+    const r = await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(r.reply).toContain(
+      "你動筆了，我先停手——這張圖畫到第 2 段（共 5 段），畫上的都算數；想讓我接著畫就說一聲。",
+    );
+    expect(r.reply).not.toContain("畫在右邊"); // interrupted 用停手句取代交付句
+    expect(b.dossier.commits).toHaveLength(1);
+    expect(r.dossierWrites).toContain("diagrams/bridge.scene.json");
+    expect(b.order).toEqual(["apply_settled", "commit"]); // 中斷也一樣：settle 後才 commit
+    expect(b.logs.map((l) => l.event)).toContain("draw_interrupted_by_human");
+  });
+
+  it("G1-2 順序敏感：中斷輪的「入卷」只在 commit 成功之後才記（先記讓路事實、後記入卷結果）", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    b.scene.nextOutcome = { status: "interrupted", drawnBatches: 2, totalBatches: 5 };
+    const inner = b.deps.log!;
+    b.deps.log = (event, detail) => {
+      b.order.push(`log:${event}`);
+      inner(event, detail);
+    };
+    await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(b.order).toEqual([
+      "apply_settled",
+      "log:draw_interrupted_by_human",
+      "commit",
+      "log:draw_interrupted_committed",
+    ]);
+    // 讓路事實的那條 log 不得預先宣稱「入卷」——入卷是 commit 的結果，不是預言
+    expect(b.logs.find((l) => l.event === "draw_interrupted_by_human")?.detail).not.toContain("入卷");
+  });
+
+  it("G1-2：中斷輪 commit 失敗——停手句（畫到第幾段）保留、外包沒記成提醒、絕不宣稱入卷", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    b.scene.nextOutcome = { status: "interrupted", drawnBatches: 2, totalBatches: 5 };
+    b.dossier.failCommit = true;
+    const r = await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(r.reply).toContain("畫到第 2 段（共 5 段）"); // 拍板停手句不因落盤失敗而消失
+    expect(r.reply).toContain("沒記成");
+    expect(b.logs.map((l) => l.event)).not.toContain("draw_interrupted_committed");
+    expect(b.logs.find((l) => l.event === "draw_interrupted_by_human")?.detail).not.toContain("入卷");
+    expect(r.dossierWrites).toEqual([".design/session.json"]);
+  });
+
+  it("G1-2：完成輪 commit 失敗——交付句保留（圖真的在畫布上）＋沒記成提醒", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    b.dossier.failCommit = true;
+    const r = await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(r.reply).toContain("畫在右邊");
+    expect(r.reply).toContain("沒記成");
+  });
+
+  it("G1-3：0 批中斷（一段都沒畫上）——不記 DiagramEntry、整批不 commit、回覆誠實不帶交付句", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    b.scene.nextOutcome = { status: "interrupted", drawnBatches: 0, totalBatches: 4 };
+    const r = await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(b.dossier.commits).toHaveLength(0);
+    expect(r.reply).toContain("一段都還沒畫上");
+    expect(r.reply).not.toContain("畫在右邊");
+    expect(r.reply).not.toContain("畫上的都算數");
+    // 第五步存的 session 也不帶這張圖的條目（畫布上根本沒有它）
+    expect((b.dossier.sessions[0].projection.diagrams as unknown[]) ?? []).toHaveLength(0);
+    expect(b.logs.map((l) => l.event)).toContain("draw_interrupted_by_human");
+  });
+
+  it("G1-3：中斷進度數字是垃圾（NaN）——停手句省略數字、照樣入卷（畫布是真相源）", async () => {
+    const b = makeDeps([perceptionEvents(HIGH_SIGNAL), draftEvents(MERMAID_DRAFT)]);
+    b.scene.nextOutcome = { status: "interrupted", drawnBatches: Number.NaN, totalBatches: 5 };
+    const r = await createEngine(b.deps).runTurn(baseState(), INPUT);
+    expect(r.reply).toContain("我先停手");
+    expect(r.reply).not.toContain("NaN");
     expect(b.dossier.commits).toHaveLength(1);
   });
 
@@ -418,6 +532,8 @@ describe("費用護欄三（單場軟上限）", () => {
     expect(b.api.calls).toHaveLength(0);
     expect(r.reply).toContain("要繼續嗎");
     expect(r.warnings).toBeDefined();
+    // 機器穩定前綴（跨套件合約）：app 的 turnDriver 據此把警告轉成「調高上限」晶片
+    expect(r.warnings?.some((w) => w.startsWith(SOFT_LIMIT_WARNING_PREFIX))).toBe(true);
   });
 });
 

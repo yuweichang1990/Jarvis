@@ -3,6 +3,9 @@
 export { createApiClient, buildSdkOptions, classifyApiError, createUsageLedger } from "./apiClient";
 export type { UsageLedger } from "./apiClient";
 export { MODEL_IDS, PRICE_TABLE_USD_PER_MTOK, DEFAULT_SOFT_LIMIT_USD } from "./modelMap";
+// 費用三級告警與加檔幅度（決策 2026-07-12 cost-chip-parameters）：決定性純函式。
+export { assessCostTier, nextSoftLimitUSD, SOFT_LIMIT_STEP_USD, WARN_RATIO } from "./costTier";
+export type { CostTier } from "./costTier";
 export { KeyMissingError } from "./types";
 export type {
   ApiErrorKind,

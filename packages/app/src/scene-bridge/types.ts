@@ -63,6 +63,28 @@ export type SkeletonDraft =
 export type ApplyMode = "draft" | "replace" | "update";
 
 /**
+ * 上畫結果（core ScenePort DrawOutcome 的結構鏡像；本層不 import 引擎型別，
+ * 兩者以結構相容對接）：completed＝整張畫完；interrupted＝人動筆讓路，帶進度。
+ */
+export type ApplyOutcome =
+  | { status: "completed" }
+  | { status: "interrupted"; drawnBatches: number; totalBatches: number };
+
+/** 分批上畫工作：批內容對呈現層不透明；paintBatch(_, index) 把「底座＋累積前綴」整包上畫。 */
+export interface ApplyBatchJob {
+  batches: readonly { label?: string }[];
+  paintBatch: (batch: { label?: string }, index: number) => void;
+}
+
+/**
+ * 節奏呈現者：由組裝層注入（AppShell 接 CanvasHost 節奏器）。負責決定每批何時上畫，
+ * 畫完回 completed、被人中斷回 interrupted（帶進度）；某批上畫拋錯應 reject——
+ * facade 會先把場景還原到動筆前再往外丟（審查 G1-1），讓引擎走「這張圖這步沒畫成」
+ * 保底鏈時，畫布上不留半張孤兒圖。
+ */
+export type ApplyPresenter = (job: ApplyBatchJob) => Promise<ApplyOutcome>;
+
+/**
  * 本層讀寫會碰到的 Excalidraw 元素欄位最小集合。真實元素欄位更多，一律原樣
  * 保留通過（index signature）；四個上游 API 的實際形狀由合約測試鎖住。
  */
