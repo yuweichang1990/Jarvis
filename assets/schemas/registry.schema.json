@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis:registry",
+  "title": "EntityRegistry",
+  "description": "元件戶口名簿（卷宗 .design/registry.json）：跨圖身分名冊。一筆條目登記一個 entityKey（與「哪張圖」無關的跨圖身分鍵）對應的顯示名與視覺簽名（色票＋角色形狀），選填 role。背景資料層，畫布仍只完整呈現一張圖。（研究 09-1 戶口名簿／09-2 跨圖視覺身分；決策 docs/decisions/2026-07-15-entity-registry.md）",
+  "type": "object",
+  "required": ["version", "entities"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "名簿格式版本；目前恆為 1，日後升級才動。"
+    },
+    "entities": {
+      "type": "array",
+      "description": "戶口名冊；每筆一個跨圖身分。順序不具語意（落盤時依 entityKey 排序以求決定性）。",
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": ["entityKey", "displayName", "signature"],
+      "additionalProperties": false,
+      "properties": {
+        "entityKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "跨圖身分鍵：從 semanticKey 抽出與圖別無關的節點名、正規化後的結果。"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "使用者叫它的名字（保留原樣大小寫與字形，不正規化）。"
+        },
+        "role": {
+          "enum": ["data", "external", "service"],
+          "description": "選填角色，決定簽名形狀：data＝資料、external＝外部系統、service＝服務或元件。"
+        },
+        "signature": {
+          "type": "object",
+          "required": ["color", "shape"],
+          "additionalProperties": false,
+          "description": "視覺簽名：跨圖同 entityKey 必得同簽名。",
+          "properties": {
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "description": "六位十六進位色票（來自分類色盤，非自創色）。"
+            },
+            "shape": {
+              "enum": ["cylinder", "dashed-rect", "rounded-rect"],
+              "description": "角色形狀：cylinder＝圓柱（資料）、dashed-rect＝虛線框（外部系統）、rounded-rect＝圓角矩形（服務或元件，亦為無 role 的預設）。"
+            }
+          }
+        }
+      }
+    }
+  }
+}

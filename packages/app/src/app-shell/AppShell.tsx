@@ -4,13 +4,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { DrawOutcome } from "jarvis-core/src/engine";
 import {
+  AmbientStatusLine,
   CanvasHost,
   ChatPanel,
   ConnectionBanner,
   CostLamp,
   EmptyState,
   FileCabinet,
+  MaturityMeter,
   Settings,
+  statusQuiet,
   useConnectionStatus,
   CHAT_COPY,
   DEFAULT_PREFERENCES,
@@ -32,8 +35,14 @@ import {
   TOKENS,
 } from "../ui";
 import { createKeyVault, createKeyProvider, createDefaultProbe } from "../key-vault";
-import { createApiClient, createUsageLedger, nextSoftLimitUSD } from "../api-client";
-import type { SessionUsage } from "../api-client";
+import {
+  costStateStorageKey,
+  createApiClient,
+  createCostLedgerStore,
+  createMemoryCostStateStorage,
+  nextSoftLimitUSD,
+} from "../api-client";
+import type { CostStateStorage, SessionUsage } from "../api-client";
 import { createVoiceInput, pickSpeechPort, VoiceInputButton } from "../voice";
 import * as bridge from "../scene-bridge";
 import { appendUntaggedRects } from "../scene-bridge/testHooks";
@@ -52,7 +61,12 @@ const PREFS_KEY = "jarvis.preferences";
 function createLocalPreferencesStore(): PreferencesStore {
   return {
     async load(): Promise<Partial<Preferences> | null> {
-      const raw = window.localStorage.getItem(PREFS_KEY);
+      let raw: string | null;
+      try {
+        raw = window.localStorage.getItem(PREFS_KEY);
+      } catch {
+        return null; // 瀏覽器封鎖網站資料（B2）：當沒存過，套預設——偏好不擋使用
+      }
       if (raw === null) return null;
       try {
         // localStorage 是外部資料：逐欄白名單清洗，非法欄位丟棄退預設（邊界輸入驗證）。
@@ -62,9 +76,30 @@ function createLocalPreferencesStore(): PreferencesStore {
       }
     },
     async save(prefs: Preferences): Promise<void> {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      try {
+        window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      } catch (err) {
+        // 存不進去（封鎖網站資料、配額滿）：設定這場照常生效，只是重載後回預設；
+        // 留一筆警告不吞錯，也不讓「存偏好」這種小事把設定頁弄當。
+        console.warn("[jarvis] 偏好寫入儲存失敗，這次的設定只在本場生效", err);
+      }
     },
   };
+}
+
+/**
+ * 費用儲存件的安全取得（B2 追修，2026-07-15）：瀏覽器封鎖網站資料時，
+ * window.localStorage「屬性存取本身」就會拋 SecurityError——ledgerStore 只接得住
+ * getItem/setItem 層的失敗，接不住這種「摸屬性就炸」。這裡先試摸一次，摸不到就退
+ * 純記憶體儲存件：app 照常可用，費用只記本次、不跨重載；留一筆 console.warn 不吞錯。
+ */
+function resolveCostStateStorage(): CostStateStorage {
+  try {
+    return window.localStorage;
+  } catch (err) {
+    console.warn("[jarvis] 瀏覽器封鎖網站資料，費用累計只記本次（記憶體）", err);
+    return createMemoryCostStateStorage();
+  }
 }
 
 /**
@@ -105,10 +140,22 @@ function buildWiring(
   // ios/android/windows 由 Wave B 接真件；接線前 fail-closed 拋錯、不裝正常。
   const services = resolvePlatformServices();
   const fs = services.fs;
-  const ledger = createUsageLedger();
+  // 費用累計跨重載持久化（決策 2026-07-15 cost-ledger-persistence）：帳本改用寫穿版——
+  // 每次累計就落盤 localStorage（快照只有五個白名單欄位，絕不含金鑰或請求內容），
+  // 重新載入時還原累計與「已同意續跑」加高過的軟上限，答應過的不重問。
+  // 壞資料 fail-closed 歸零重計；寫入失敗記憶體照常累計、對談不中斷。
+  const costStore = createCostLedgerStore({
+    storage: resolveCostStateStorage(),
+    key: costStateStorageKey(DOSSIER_NAME),
+  });
+  const ledger = costStore.ledger;
 
   const vault = createKeyVault({ storage: services.keyStorage, probe: createDefaultProbe({ ledger }) });
-  const apiClient = createApiClient({ keyProvider: createKeyProvider(vault), ledger });
+  const apiClient = createApiClient({
+    keyProvider: createKeyProvider(vault),
+    ledger,
+    softLimitUSD: costStore.restoredSoftLimitUSD,
+  });
 
   // ApiClient 直接充當引擎的 ApiPort：StreamEvent 與 EngineStreamEvent 結構同形，
   // 錯誤分類（errorKind）原欄直達 core 的錯誤白話層（describeTurnError），不需轉接層；
@@ -122,7 +169,10 @@ function buildWiring(
   const cost: CostPort = {
     getSessionUsage: () => apiClient.getSessionUsage(),
     getSoftLimitUSD: () => apiClient.getSoftLimitUSD(),
-    setSoftLimitUSD: (usd) => apiClient.setSoftLimitUSD(usd),
+    setSoftLimitUSD: (usd) => {
+      apiClient.setSoftLimitUSD(usd); // 先過真驗證（非正數當場拒絕），通過才落盤
+      costStore.noteSoftLimitUSD(usd); // 「已同意續跑」的上限跟帳本一起持久化
+    },
   };
 
   const driver = createTurnDriver({
@@ -174,12 +224,21 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
   // resolve completed；人動筆或按「停」resolve interrupted（帶進度）；某批上畫拋錯
   // 則 reject，讓引擎走「這張圖這步沒畫成」保底鏈。
   const [drawing, setDrawing] = useState<DrawingJob | null>(null);
+  // 中斷後的「讓它畫完」入口（D8）：人為中斷時亮出來，按下走 scene-bridge 的續畫
+  // （ADR-12 軌一整批替換；已完成的批次直接就位、剩餘批次照節奏登場）。
+  const [resumeOffer, setResumeOffer] = useState(false);
+  // 入口的第二道開關（查證 A3）：bridge 端的續畫狀態還活著才亮按鈕。作廢的路徑
+  // 不一定經過這裡的任何回呼（例：下一輪 ≤1 批「一次到位」不經呈現者、0 批中斷
+  // 根本不記入口），所以直接訂閱 bridge 的變化——作廢即收，不留誤導按鈕。
+  const [pendingResumeAlive, setPendingResumeAlive] = useState(false);
+  useEffect(() => bridge.watchPendingResume(setPendingResumeAlive), []);
   const drawResolverRef = useRef<{
     resolve: (outcome: DrawOutcome) => void;
     reject: (error: unknown) => void;
   } | null>(null);
 
   const presentDrawing = useCallback((job: DrawingJob): Promise<DrawOutcome> => {
+    setResumeOffer(false); // 新的上畫開跑：舊的續畫入口收起（scene-bridge 那頭同步作廢）
     return new Promise<DrawOutcome>((resolve, reject) => {
       const total = job.batches.length;
       drawResolverRef.current = { resolve, reject };
@@ -199,8 +258,11 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
   }, []);
 
   const handleCanvasInterrupt = useCallback((interrupt: DrawInterrupt): void => {
-    // 人為中斷（動筆／按停）才提示讓路；error 交給引擎的保底話術，不重複出聲。
-    if (interrupt.reason !== "error") setNotice("你動筆了，jarvis 先停手。");
+    // 人為中斷（動筆／按停）才提示讓路並亮「讓它畫完」；error 交給引擎的保底話術，不重複出聲。
+    if (interrupt.reason !== "error") {
+      setNotice("你動筆了，jarvis 先停手。");
+      setResumeOffer(true);
+    }
     const pending = drawResolverRef.current;
     drawResolverRef.current = null;
     setDrawing(null);
@@ -228,6 +290,34 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
       ),
     [],
   );
+  // 「讓它畫完」按下（D8）：把剩下的批次補完（機制＝ADR-12 軌一整批替換，見
+  // scene-bridge resumeInterruptedDrawing）。續畫掛上輪次串鏈（查證 A2）：引擎輪與
+  // 續畫共用同一條呈現通道（presentDrawing），並行時後到的會把先到的回報把手蓋掉、
+  // 讓先開跑的那邊永遠等不到結果；掛上鏈後永遠一次只有一邊在動畫布——引擎輪進行中
+  // 按下＝排隊等該輪結束才開始補畫。再被打斷時 handleCanvasInterrupt 會把提示與入口
+  // 擺回來；途中拋錯則 scene-bridge 已把場景還原到續畫前，這裡如實說明。
+  const handleResumeDrawing = useCallback(async (): Promise<void> => {
+    setResumeOffer(false);
+    setNotice(null);
+    try {
+      const outcome = await wiring.driver.enqueue(() =>
+        bridge.resumeInterruptedDrawing((job) =>
+          presentRef.current({ batches: [...job.batches], paintBatch: job.paintBatch }),
+        ),
+      );
+      if (outcome.status === "completed") setNotice("補上了，這張圖畫完了。");
+    } catch {
+      // 誠實分流（查證 A3）：續畫狀態還在＝真的沒畫成、可以再試；已作廢（排隊期間
+      // 那一輪畫了新圖等）＝不用再畫，不給「想再試就再按一次」的空頭支票。
+      if (bridge.hasPendingResume()) {
+        setNotice("剛剛沒接著畫成，畫布保持原樣；想再試就再按一次。");
+        setResumeOffer(true);
+      } else {
+        setNotice("這張圖不用接著畫了——它已經畫完，或已被新的圖取代。");
+      }
+    }
+  }, [wiring]);
+
   const chatRef = useRef<ChatPanelHandle>(null);
   const status = useConnectionStatus();
 
@@ -242,6 +332,18 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
       usage: wiring.cost.getSessionUsage(),
       softLimitUSD: wiring.cost.getSoftLimitUSD(),
     });
+  }, [wiring]);
+
+  // 狀態外化光譜（F1）的畫面快照：只讀引擎每輪落定後的 session 狀態（最新三軸、階段、
+  // 質詰清單），不碰引擎內部；開場讀一次，每輪收尾與費用小燈一起刷新（同樣安靜、不輪詢）。
+  // 快照是新物件（不可變），quiet 判定交給 statusQuiet 決定性純函式。
+  const [statusView, setStatusView] = useState(() => {
+    const s = wiring.driver.getState();
+    return { axisMaturity: { ...s.axisMaturity }, phase: s.phase, quiet: statusQuiet(s.challenges) };
+  });
+  const refreshStatus = useCallback((): void => {
+    const s = wiring.driver.getState();
+    setStatusView({ axisMaturity: { ...s.axisMaturity }, phase: s.phase, quiet: statusQuiet(s.challenges) });
   }, [wiring]);
 
   // 兩種「被擋那句話」的暫存（各自恰好續送一次）：
@@ -279,9 +381,10 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
         }
       } finally {
         refreshCost();
+        refreshStatus(); // 每輪收尾刷新狀態外化快照（含中斷輪：如實反映引擎目前的狀態）
       }
     };
-  }, [wiring, refreshCost]);
+  }, [wiring, refreshCost, refreshStatus]);
 
   // 費用晶片按下（永遠是使用者的明確動作，系統絕不自動點頭）。規則（決定性）：
   //   1. 一顆晶片＝最多加一檔 5 美元（raised 旗標；真 ApiClient），續送「它自己那句話」恰好一次；
@@ -399,6 +502,7 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
       bridge.loadSceneDocument(req.scene);
       setDiagramName(req.name);
       setCabinetOpen(false);
+      setResumeOffer(false); // 整份場景換掉：舊圖的續畫入口收起（bridge 那頭已作廢）
     } catch {
       setNotice("畫布還沒準備好，稍等一下再點一次。");
     }
@@ -417,6 +521,10 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
           softLimitUSD={costView.softLimitUSD}
           exceeded={costView.usage.exceeded}
         />
+        {/* 微儀表（F1 meter 檔）：使用者自選才出現；質詰進行中熄燈讓路、輪後恢復。 */}
+        {prefs.statusExternalization === "meter" && (
+          <MaturityMeter axisMaturity={statusView.axisMaturity} quiet={statusView.quiet} />
+        )}
         <span style={styles.topbarButtons}>
           <button type="button" onClick={() => setCabinetOpen((v) => !v)}>
             檔案櫃
@@ -464,6 +572,18 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
                 {notice}
               </span>
             )}
+            {resumeOffer && pendingResumeAlive && (
+              // 「畫到哪停了」提示旁的續畫入口（D8）：白話、不宣告模式——按了就把剩下的補完。
+              // 兩道開關：resumeOffer＝發生過人為中斷還沒處理；pendingResumeAlive＝bridge 端
+              // 的續畫狀態還活著（作廢即收，查證 A3）。
+              <button
+                type="button"
+                data-testid="resume-drawing"
+                onClick={() => void handleResumeDrawing()}
+              >
+                讓它畫完
+              </button>
+            )}
           </div>
         </section>
 
@@ -484,6 +604,11 @@ export function AppShell({ canvasOverrides }: AppShellProps = {}): JSX.Element {
           )}
         </section>
       </div>
+
+      {/* 白話環境句（F1 ambient 檔）：畫面角落餘光位置一行小字，使用者自選才出現。 */}
+      {prefs.statusExternalization === "ambient" && (
+        <AmbientStatusLine axisMaturity={statusView.axisMaturity} phase={statusView.phase} />
+      )}
 
       {cabinetOpen && (
         <aside style={styles.cabinetDrawer} data-testid="cabinet-drawer">

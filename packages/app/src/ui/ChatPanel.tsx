@@ -18,10 +18,12 @@ import {
   type KeyboardEvent,
 } from "react";
 import { CHAT_COPY, type ChatPanelHandle, type ChatPanelProps } from "./chatPanelTypes";
+import { CommandPalette } from "./CommandPalette";
 import { renderSafeText } from "./renderSafeText";
 import { stepLabel } from "./stepCapsule";
 import { TOKENS } from "./theme";
 import { useChatTurns } from "./useChatTurns";
+import { useFastLane } from "./useFastLane";
 
 // compositionEnd 與確認鍵 Enter 在部分 IME／瀏覽器落在「同一次按鍵」但兩個旗標都已 false：
 // 把「距上次 compositionEnd 極短窗內、又沒帶 isComposing 旗標的 Enter」也當成 IME 確認鍵、不送出。
@@ -39,12 +41,15 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function Ch
   },
   ref,
 ) {
-  const { messages, running, step, send } = useChatTurns(runTurn, initialMessages);
+  const { messages, running, step, deliveredDiagram, send } = useChatTurns(runTurn, initialMessages);
   const [pending, setPending] = useState("");
+  // F3 熟手快車道（決策 2026-07-15 expert-fast-lane）：兩顆接棒鍵與命令面板的動作接線。
+  const fastLane = useFastLane({ send, pending, setPending, canvasChanged, running, deliveredDiagram });
   // 已按過的行動晶片（鍵＝訊息 id＋晶片 id）：按過即失效，防同一顆晶片連按重複調高上限。
   const [usedChips, setUsedChips] = useState<ReadonlySet<string>>(() => new Set());
   const composingRef = useRef(false); // 追蹤中文 IME 組字狀態
   const lastCompositionEndRef = useRef(Number.NEGATIVE_INFINITY); // 上次組字結束的時間戳
+  const textareaRef = useRef<HTMLTextAreaElement>(null); // 命令面板關閉時的焦點後備目標
 
   // 把手：fillPendingText＝語音（T-27）填入待確認文字，不自動送出；
   // sendText＝自動續送（缺金鑰引路、費用晶片），走既有 send（含 runningRef 防重送閘），
@@ -64,6 +69,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function Ch
     if (!canSend) return;
     send(pending, { canvasChanged });
     setPending("");
+    fastLane.dismissAck(); // 一般送出：收起先別畫的回饋句，不跨輪殘留
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -137,12 +143,42 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function Ch
         </div>
       )}
 
+      {/* F3b 熟手快車道雙鍵（決策 2026-07-15 expert-fast-lane）：低調、視覺次於送出鍵。
+          「就畫」常駐；「先別畫」只在上一輪剛交付過一張圖時出現。 */}
+      <div data-testid="fastlane-row" style={styles.fastLaneRow}>
+        <button
+          type="button"
+          data-testid="just-draw"
+          style={styles.fastLaneBtn}
+          disabled={running}
+          onClick={fastLane.justDraw}
+        >
+          {CHAT_COPY.justDrawLabel}
+        </button>
+        {deliveredDiagram && (
+          <button
+            type="button"
+            data-testid="dont-draw"
+            style={styles.fastLaneBtn}
+            onClick={fastLane.dontDraw}
+          >
+            {CHAT_COPY.dontDrawLabel}
+          </button>
+        )}
+        {fastLane.parkedAck && (
+          <span data-testid="parked-ack" role="status" style={styles.parkedAck}>
+            {CHAT_COPY.dontDrawAck}
+          </span>
+        )}
+      </div>
+
       {/* 慣用手鏡像（純版面）：左手握筆時輸入列反轉，送出鍵落在非握筆側。 */}
       <div
         data-testid="chat-input-row"
         style={handedness === "left" ? { ...styles.inputRow, flexDirection: "row-reverse" } : styles.inputRow}
       >
         <textarea
+          ref={textareaRef}
           aria-label="輸入想法"
           style={styles.textarea}
           value={pending}
@@ -165,6 +201,14 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function Ch
           ➤
         </button>
       </div>
+
+      {/* F3c 命令面板（Ctrl/Cmd+K 叫出；沒叫出時零渲染，不搶新手注意）。
+          canParkDraw＝先別畫指令的可用性條件，與雙鍵同一訊號。 */}
+      <CommandPalette
+        onCommand={fastLane.runCommand}
+        canParkDraw={deliveredDiagram}
+        restoreFocusTo={textareaRef}
+      />
     </div>
   );
 });
@@ -230,6 +274,24 @@ const styles: Record<string, CSSProperties> = {
   },
   note: { marginTop: 4, fontSize: 12, color: TOKENS.textMuted },
   warning: { marginTop: 4, fontSize: 12, color: TOKENS.warningText },
+  // 熟手快車道雙鍵列（F3b）：低調、視覺次於送出鍵——小字、無填色、次要色。
+  fastLaneRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "2px 12px 0",
+    minHeight: 24,
+  },
+  fastLaneBtn: {
+    border: "none",
+    background: "transparent",
+    padding: "2px 6px",
+    fontSize: 12,
+    color: TOKENS.textSecondary,
+    cursor: "pointer",
+    textDecoration: "underline",
+  },
+  parkedAck: { fontSize: 12, color: TOKENS.textSecondary },
   pill: {
     alignSelf: "flex-start",
     margin: "0 12px 4px",

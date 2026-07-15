@@ -14,16 +14,30 @@ import {
   type TurnStep,
 } from "./chatPanelTypes";
 
+/** 送出一句的選項：畫布是否已變，外加 F3b 熟手快車道兩旗標（決策 2026-07-15 expert-fast-lane）。 */
+export interface SendOptions {
+  canvasChanged?: boolean;
+  /** 「就畫」：這一輪跳過門檻直接查表選圖（引擎 forceDraw）。 */
+  forceDraw?: boolean;
+  /** 「先別畫」：上一輪剛把圖放著，這一輪回到續問（引擎 parkedPause）。 */
+  parkedPause?: boolean;
+}
+
 export interface UseChatTurns {
   messages: ChatMessageView[];
   running: boolean;
   /** 目前的五步進度（進度膠囊據此換句）；回合結束（done／error）清空回 null。 */
   step: TurnStep | null;
   /**
+   * 上一輪剛交付一張圖（F3b）：只由收尾 done 事件的 diagramDelivered 決定，
+   * 每次新送出時先歸 false。面板據此決定「先別畫」接棒鍵要不要亮。
+   */
+  deliveredDiagram: boolean;
+  /**
    * 送出一句。回傳「這次有沒有真的開跑」：false ＝ 被閘擋下（空白句或上一輪還在跑），
    * 一個字都沒送出去——呼叫端（自動續送）據此保住暫存，不無聲弄丟話（審查修正 2026-07-13）。
    */
-  send(text: string, opts?: { canvasChanged?: boolean }): boolean;
+  send(text: string, opts?: SendOptions): boolean;
 }
 
 // 金鑰樣式本地遮罩（防呆）。取代字串由命中內容自身切出前綴再接 "-***"，刻意不寫完整前綴字面量
@@ -76,11 +90,16 @@ export function useChatTurns(
   const [messages, setMessages] = useState<ChatMessageView[]>(initial);
   const [running, setRunning] = useState(false);
   const [step, setStep] = useState<TurnStep | null>(null);
+  // F3b：上一輪剛交付圖的旗標（先別畫接棒鍵據此亮）。每次新送出先歸 false，
+  // 只由收尾 done 的 diagramDelivered 抬回 true——中止輪與錯誤輪都停在 false。
+  const [deliveredDiagram, setDeliveredDiagram] = useState(false);
   const runningRef = useRef(false); // 同步防重送閘（state 更新是非同步的，這道是硬防線）
   const seqRef = useRef(0);
   const aliveRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
-  // 卸載後不再 setState，並掐斷正在跑的串流（讓上游收工，不留孤兒消費）。
+  // 卸載後不再 setState，並掐斷正在跑的串流——這顆 signal 由驅動器一路交到官方 SDK
+  // 的 per-request AbortSignal（D1 真取消）：對 api.anthropic.com 的連線真的斷，
+  // BYOK 的 token 不再白燒，不是只停止拉取。
   useEffect(
     () => () => {
       aliveRef.current = false;
@@ -98,6 +117,10 @@ export function useChatTurns(
     if (aliveRef.current) setStep(value);
   }, []);
 
+  const setDeliveredSafe = useCallback((value: boolean) => {
+    if (aliveRef.current) setDeliveredDiagram(value);
+  }, []);
+
   const consume = useCallback(
     async (assistantId: string, request: ChatTurnRequest, signal: AbortSignal) => {
       try {
@@ -109,6 +132,9 @@ export function useChatTurns(
             continue;
           }
           if (event.kind === "done" || event.kind === "error") setStepSafe(null);
+          // F3b：收尾 done 才決定「剛交付圖」旗標——帶 diagramDelivered 抬回 true，
+          // 否則維持送出時歸的 false（中止／錯誤輪沒有 done，自然停在 false）。
+          if (event.kind === "done") setDeliveredSafe(event.diagramDelivered === true);
           patch(assistantId, (message) => applyEvent(message, event));
         }
       } catch {
@@ -126,15 +152,16 @@ export function useChatTurns(
         if (aliveRef.current) setRunning(false);
       }
     },
-    [runTurn, patch, setStepSafe],
+    [runTurn, patch, setStepSafe, setDeliveredSafe],
   );
 
   const send = useCallback(
-    (text: string, opts?: { canvasChanged?: boolean }): boolean => {
+    (text: string, opts?: SendOptions): boolean => {
       const trimmed = text.trim();
       if (trimmed === "" || runningRef.current) return false; // 空白不送、進行中防重送
       runningRef.current = true;
       setRunning(true);
+      setDeliveredDiagram(false); // 新一輪開跑：先別畫接棒鍵先收起，等本輪 done 再定
       const controller = new AbortController();
       abortRef.current = controller;
       const userId = `u${(seqRef.current += 1)}`;
@@ -144,11 +171,18 @@ export function useChatTurns(
         { id: userId, role: "user", text: trimmed },
         { id: assistantId, role: "assistant", text: "", streaming: true },
       ]);
-      void consume(assistantId, { userText: trimmed, canvasChanged: opts?.canvasChanged }, controller.signal);
+      // F3b：只有帶了旗標才放進 request，不帶就不放——與接線層／引擎的向後相容一致。
+      const request: ChatTurnRequest = {
+        userText: trimmed,
+        ...(opts?.canvasChanged !== undefined ? { canvasChanged: opts.canvasChanged } : {}),
+        ...(opts?.forceDraw !== undefined ? { forceDraw: opts.forceDraw } : {}),
+        ...(opts?.parkedPause !== undefined ? { parkedPause: opts.parkedPause } : {}),
+      };
+      void consume(assistantId, request, controller.signal);
       return true;
     },
     [consume],
   );
 
-  return { messages, running, step, send };
+  return { messages, running, step, deliveredDiagram, send };
 }

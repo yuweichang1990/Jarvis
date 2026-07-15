@@ -54,7 +54,8 @@ export interface BatchScheduler {
   isRunning(): boolean;
 }
 
-const realClock: SchedulerClock = {
+/** 真時鐘（預設）：接原生 setTimeout。匯出給同層其他拍子使用（幽靈游標的滑行拍）。 */
+export const realClock: SchedulerClock = {
   setTimer: (callback, ms) => setTimeout(callback, ms) as unknown as number,
   clearTimer: (id) => clearTimeout(id),
 };

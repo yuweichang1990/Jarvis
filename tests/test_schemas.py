@@ -134,6 +134,73 @@ def test_session_accepts_challenge_consent() -> None:
     validate(obj, "session")
 
 
+# ---------- D7：turnSignals（逐輪感知訊號落盤，選填、向後相容） ----------
+
+
+def _turn_signal(turn: int = 1) -> dict:
+    """一筆合法的逐輪訊號（輪次序號＋phase＋三軸分數）。"""
+    return {
+        "turn": turn,
+        "phase": "intent_open",
+        "axisMaturity": {
+            "problemAndAudience": 0.2,
+            "userFlow": 0.1,
+            "businessValue": 0.1,
+        },
+    }
+
+
+def test_session_with_turn_signals_passes() -> None:
+    """正例：session 帶 turnSignals（含選填 intentCategory）驗證通過。"""
+    obj = _load("session-valid.json")
+    obj["turnSignals"] = [
+        _turn_signal(1),
+        {**_turn_signal(2), "intentCategory": "who_or_pain"},
+    ]
+    validate(obj, "session")
+
+
+def test_session_without_turn_signals_still_passes() -> None:
+    """向後相容：舊 session 檔（沒有 turnSignals）照樣通過，必填集合不變。"""
+    obj = _load("session-valid.json")
+    assert "turnSignals" not in obj
+    validate(obj, "session")
+
+
+def test_turn_signal_turn_must_be_positive_integer() -> None:
+    """反例：輪次序號從 1 起算，0 或負數 → 拒絕。"""
+    obj = _load("session-valid.json")
+    obj["turnSignals"] = [_turn_signal(0)]
+    with pytest.raises(SchemaValidationError, match="turn"):
+        validate(obj, "session")
+
+
+def test_turn_signal_missing_axis_rejected() -> None:
+    """反例：訊號裡三軸缺一軸 → 拒絕。"""
+    obj = _load("session-valid.json")
+    signal = _turn_signal()
+    del signal["axisMaturity"]["businessValue"]
+    obj["turnSignals"] = [signal]
+    with pytest.raises(SchemaValidationError):
+        validate(obj, "session")
+
+
+def test_turn_signal_bad_phase_rejected() -> None:
+    """反例：訊號的 phase 不在合法列舉 → 拒絕。"""
+    obj = _load("session-valid.json")
+    obj["turnSignals"] = [{**_turn_signal(), "phase": "nope"}]
+    with pytest.raises(SchemaValidationError, match="phase"):
+        validate(obj, "session")
+
+
+def test_turn_signal_unknown_field_rejected() -> None:
+    """反例：訊號內出現未知欄位 → 拒絕（additionalProperties: false）。"""
+    obj = _load("session-valid.json")
+    obj["turnSignals"] = [{**_turn_signal(), "surprise": True}]
+    with pytest.raises(SchemaValidationError):
+        validate(obj, "session")
+
+
 # ---------- 錯誤訊息逐條列出（乾淨視角測試建議：一趟看完全部錯，不必修一條跑一次） ----------
 
 

@@ -1,9 +1,9 @@
 // Validate（schema 驗證）——重寫自 src/jarvis/scripts/lib/schema.py，驗證引擎換成 ajv
 // （JSON Schema draft 2020-12），行為介面對照 docs/devplan-app-v1/03-interfaces.md §3.5。
 //
-// 所有「模型產出」與「檔案讀寫」的邊界都呼叫 validate()：六份 schema
-// （session、card、catalog、stage-guide、scene-digest、skeleton-draft）在啟動時
-// 全部編譯一次；驗證通過回傳 deep copy（不可變原則），失敗一律 fail-closed 丟
+// 所有「模型產出」與「檔案讀寫」的邊界都呼叫 validate()：七份 schema
+// （session、card、catalog、stage-guide、scene-digest、skeleton-draft、registry）在
+// 啟動時全部編譯一次；驗證通過回傳 deep copy（不可變原則），失敗一律 fail-closed 丟
 // SchemaValidationError——訊息只含違規的 JSON 路徑與欄位名，不回顯使用者資料值
 // 或金鑰內容（ajv 預設錯誤訊息本就不嵌入資料值，只有 additionalProperties 額外
 // 補上多餘欄位「名稱」以利除錯，欄位名不是資料值）。
@@ -21,6 +21,7 @@ import catalogSchema from "../../../assets/schemas/catalog.schema.json";
 import stageGuideSchema from "../../../assets/schemas/stage-guide.schema.json";
 import sceneDigestSchema from "../../../assets/schemas/scene-digest.schema.json";
 import skeletonDraftSchema from "../../../assets/schemas/skeleton-draft.schema.json";
+import registrySchema from "../../../assets/schemas/registry.schema.json";
 
 export type SchemaName =
   | "session"
@@ -28,7 +29,8 @@ export type SchemaName =
   | "catalog"
   | "stage-guide"
   | "scene-digest"
-  | "skeleton-draft";
+  | "skeleton-draft"
+  | "registry";
 
 // 不合法資料一律 fail-closed；訊息含 schema 名、違規的 JSON 路徑與原因。
 export class SchemaValidationError extends Error {
@@ -45,6 +47,7 @@ const KNOWN_SCHEMAS: readonly SchemaName[] = [
   "stage-guide",
   "scene-digest",
   "skeleton-draft",
+  "registry",
 ];
 
 function isKnownSchema(name: string): name is SchemaName {
@@ -58,6 +61,7 @@ const SCHEMA_SOURCES: Record<SchemaName, object> = {
   "stage-guide": stageGuideSchema,
   "scene-digest": sceneDigestSchema,
   "skeleton-draft": skeletonDraftSchema,
+  registry: registrySchema,
 };
 
 // strictRequired 關閉的理由與 tools/validate-schemas/validate-schemas.mjs 同一套（兩處

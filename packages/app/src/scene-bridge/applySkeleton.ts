@@ -30,6 +30,19 @@ export function removeAiBatch(
   return elements.filter((el) => !doomed.has(el.id));
 }
 
+/**
+ * 整批替換的「取出」半段（removeAiBatch 的補集）：只留同 frameTag 的 AI 元素與其
+ * 綁定文字，順序照原陣列。中斷續畫（resumeDrawing.ts）用它從舊計畫撈出「這張圖
+ * 該有的 AI 元素」整批重上。純函式：回傳新陣列。
+ */
+export function extractAiBatch(
+  elements: readonly ExcalidrawElementLike[],
+  frameTag: string,
+): ExcalidrawElementLike[] {
+  const wanted = collectAiIds(elements, frameTag);
+  return elements.filter((el) => wanted.has(el.id));
+}
+
 function convertBatch(
   skeletons: readonly SkeletonElement[],
   convert: ConvertFn,

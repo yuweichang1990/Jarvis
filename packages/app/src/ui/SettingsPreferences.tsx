@@ -15,6 +15,7 @@ import {
   type Handedness,
   type Preferences,
   type PreferencesStore,
+  type StatusExternalization,
 } from "./settingsTypes";
 
 export interface SettingsPreferencesProps {
@@ -125,6 +126,26 @@ export function SettingsPreferences({ store, onPrefsChange }: SettingsPreference
           <option value="light">{SETTINGS_COPY.appearanceLight}</option>
           <option value="dark">{SETTINGS_COPY.appearanceDark}</option>
           <option value="system">{SETTINGS_COPY.appearanceSystem}</option>
+        </select>
+      </label>
+
+      {/* 狀態外化光譜（F1）：三檔自選，預設不顯示；三檔都永無數字（進度隱形鐵律相容）。 */}
+      <label style={styles.selectRow}>
+        <span style={styles.switchTextCol}>
+          <span style={styles.selectLabel}>{SETTINGS_COPY.statusExternalization}</span>
+          <span style={styles.switchHint}>{SETTINGS_COPY.statusExternalizationHint}</span>
+        </span>
+        <select
+          aria-label={SETTINGS_COPY.statusExternalization}
+          style={styles.select}
+          value={prefs.statusExternalization}
+          onChange={(event) =>
+            update({ statusExternalization: event.target.value as StatusExternalization })
+          }
+        >
+          <option value="hidden">{SETTINGS_COPY.statusHidden}</option>
+          <option value="ambient">{SETTINGS_COPY.statusAmbient}</option>
+          <option value="meter">{SETTINGS_COPY.statusMeter}</option>
         </select>
       </label>
     </section>

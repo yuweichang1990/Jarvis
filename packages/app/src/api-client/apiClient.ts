@@ -110,9 +110,11 @@ function defaultSdkFactory(apiKey: string): SdkClientLike {
   const client = new Anthropic(buildSdkOptions(apiKey));
   return {
     messages: {
-      create: (params) =>
+      // options 原樣轉交：per-request 的 AbortSignal 由此直達官方 SDK（D1 真取消）。
+      create: (params, options) =>
         client.messages.create(
           params as unknown as Anthropic.MessageCreateParamsStreaming,
+          options,
         ) as unknown as Promise<AsyncIterable<RawStreamEvent>>,
     },
   };
@@ -262,17 +264,24 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     let events: AsyncIterable<RawStreamEvent>;
     try {
       const params = await buildParams(req);
-      events = await sdkFactory(apiKey).messages.create(params);
+      // signal 原封不動交給 SDK 的 per-request 選項（D1 真取消）：abort 一按，
+      // 對 api.anthropic.com 的 SSE 連線就真的斷，不是只停止拉取。
+      events = await sdkFactory(apiKey).messages.create(params, { signal: req.signal });
     } catch (err) {
+      // 中止不是失敗（使用者意圖）：安靜收尾，不吐 error（已收 token 照走 finally 入帳）
+      if (req.signal?.aborted) return;
       yield toErrorEvent(err, apiKey);
       return; // 護欄一：絕不自動重試，重試由人按鍵再呼叫一次
     }
     const toolBlocks = new Map<number, PendingToolBlock>();
     try {
       for await (const raw of events) {
+        // 中止後零事件流入引擎：已在途的原始事件直接丟棄、整條流安靜收尾
+        if (req.signal?.aborted) return;
         yield* handleRawEvent(raw, usage, toolBlocks);
       }
     } catch (err) {
+      if (req.signal?.aborted) return; // SDK 對被掐斷的連線丟 APIUserAbortError：同樣不是失敗
       // 已吐出的增量由呼叫端保留（03-interfaces §7「串流中斷」列）；這裡吐 error 後結束
       yield toErrorEvent(err, apiKey);
       return;

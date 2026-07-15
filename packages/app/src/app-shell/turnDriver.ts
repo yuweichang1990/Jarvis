@@ -14,6 +14,7 @@ import {
   createEngine,
   EngineTurnError,
   SOFT_LIMIT_WARNING_PREFIX,
+  TurnAbortedError,
   type EngineDeps,
   type SessionState,
   type ChatMessage,
@@ -158,6 +159,13 @@ export interface TurnDriverOptions {
 export interface TurnDriver {
   runner: ChatTurnRunner;
   getState(): SessionState;
+  /**
+   * 把一件「要獨佔畫布的工作」掛上輪次串鏈（D8 查證 A2）：引擎輪與中斷後續畫共用
+   * 同一條呈現通道（AppShell 的 presentDrawing），不序列化的話後到的會把先到的回報
+   * 把手蓋掉、先到的 promise 永遠等不到結果。掛上鏈＝前面的輪（或工作）settle 了
+   * 才起跑，之後的輪也會等它落定。工作拋錯：錯誤原樣交還呼叫端，串鏈不中毒。
+   */
+  enqueue<T>(task: () => Promise<T>): Promise<T>;
 }
 
 export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
@@ -165,9 +173,16 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
   const history: ChatMessage[] = [];
 
   // 輪次串鏈（審查修正 2026-07-13）：每一輪引擎「先入帳、再放行下一輪」。
-  // 消費端中途離場（面板卸載）時引擎照樣跑完——錢已花、圖已畫、卷宗已寫，
-  // 驅動器的狀態與對話史也必須跟著前進，不能假裝這輪沒發生過；下一輪等前一輪
-  // 入帳後才起跑，投影（capturedProjection）永遠對得上「剛跑完的那一輪」。
+  // 消費端離場分兩種（D1 之後）：
+  //   1. 帶 AbortSignal 的真取消（面板卸載就會按）——引擎在各步邊界看哨，趕在上畫
+  //      開始前喊停就以 TurnAbortedError 收手：那輪沒完成、不入帳不進史；已收 token
+  //      由 ApiClient 的 finally 照實記帳。收手點只到「起草串流結束後、上畫開始前」
+  //      為止——一旦開始上畫，引擎就不再看哨（畫布是真相源），該輪照常走完落盤，
+  //      runTurn 照常 resolve、照常入帳進史（收尾同第 2 種）。
+  //   2. 沒按 signal、單純不再聽（棄追）——引擎照樣跑完：錢已花、圖已畫、卷宗已寫，
+  //      狀態與對話史跟著前進，不能假裝這輪沒發生過。
+  // 兩種都不卡鏈：下一輪等前一輪 settle 後才起跑，投影（capturedProjection）
+  // 永遠對得上「剛跑完的那一輪」。
   let turnChain: Promise<void> = Promise.resolve();
 
   const writer = createDossierWriter({
@@ -226,6 +241,7 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
   function startTurn(
     request: ChatTurnRequest,
     channel: PushChannel<ProgressItem>,
+    signal?: AbortSignal,
   ): { settled: Promise<void>; box: { result?: TurnResult; failure?: unknown; failed: boolean } } {
     const box: { result?: TurnResult; failure?: unknown; failed: boolean } = { failed: false };
     const settled = turnChain
@@ -237,6 +253,16 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
           history: [...history],
           onProgress: (step) => channel.push({ kind: "step", step }),
           onReplyDelta: (delta) => channel.push({ kind: "delta", delta }),
+          // F3b 熟手快車道旗標（決策 2026-07-15 expert-fast-lane）：只有帶了才穿過去，
+          // 不帶就不放進輸入——向後相容，一般輪的 runTurn 輸入形狀不變。
+          ...(request.forceDraw !== undefined ? { forceDraw: request.forceDraw } : {}),
+          ...(request.parkedPause !== undefined ? { parkedPause: request.parkedPause } : {}),
+          // D1 真取消：面板那顆 signal 原封不動交給引擎（引擎再放進每個模型呼叫的
+          // 請求，ApiClient 轉交 SDK）。趕在上畫開始前中止的輪以 TurnAbortedError
+          // 收手、不會 resolve——不入帳、不進對話史（那輪沒完成）；已收 token 由
+          // ApiClient 照實記帳。一旦開始上畫就不再看哨（畫布是真相源）：該輪照常
+          // 走完落盤、照常 resolve 並入帳。
+          ...(signal !== undefined ? { signal } : {}),
         });
       })
       .then(
@@ -269,15 +295,20 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
     if (result.warnings !== undefined && result.warnings.length > 0) {
       events.push({ kind: "warning", warnings: result.warnings });
     }
-    events.push({ kind: "done" });
+    // F3b：本輪剛交付一張圖時，把引擎的 diagramDelivered 原樣掛在收尾 done 上，
+    // 讓面板亮起「先別畫」接棒鍵（決策 2026-07-15 expert-fast-lane）。沒交付就不帶。
+    events.push(
+      result.diagramDelivered === true ? { kind: "done", diagramDelivered: true } : { kind: "done" },
+    );
     return events;
   }
 
   const runner: ChatTurnRunner = async function* run(
     request: ChatTurnRequest,
+    signal?: AbortSignal,
   ): AsyncIterable<ChatTurnEvent> {
     const channel = createPushChannel<ProgressItem>();
-    const { settled, box } = startTurn(request, channel);
+    const { settled, box } = startTurn(request, channel, signal);
     let rawStreamed = ""; // 感知增量的原文累計串（只在這裡供整串遮罩，不外流）
     let streamed = ""; // 已上畫（遮罩後）的文字
     try {
@@ -304,6 +335,9 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
       if (box.failed) throw box.failure;
       yield* planFinishEvents(box.result as TurnResult, streamed);
     } catch (err) {
+      // 使用者中止（D1 真取消）：不是失敗——不吐 error 事件、不觸發任何錯誤保底話術，
+      // 安靜收尾（也沒有 done：這輪沒說完）。半截文字的「沒接完」語意由面板側沿用既有處理。
+      if (err instanceof TurnAbortedError) return;
       // App 形態的錯誤白話咽喉（決策 2026-07-12 error-plain-language-layer）：
       // 使用者看白話、原文進日誌，三個出口都 fail-closed、不轉印英文原文。
       if (err instanceof KeyMissingError) {
@@ -320,11 +354,23 @@ export function createTurnDriver(opts: TurnDriverOptions): TurnDriver {
       }
     } finally {
       // 消費端中途離場（面板卸載）也走到這裡：關通道——之後引擎的推送直接丟棄、
-      // 等待者全數放行，不留孤兒；引擎本體照常跑完（settled 已掛好處理器，不會未捕獲），
-      // 而且 runTurn 一 resolve 仍會由 commitTurn 入帳——狀態與對話史照樣前進。
+      // 等待者全數放行，不留孤兒。引擎本體：沒被 abort 就照常跑完、runTurn 一 resolve
+      // 仍由 commitTurn 入帳；被 abort（D1 真取消）則以 TurnAbortedError 收手——
+      // 兩種 settled 都已掛好處理器，不會留下未捕獲的拒絕。
       channel.close();
     }
   };
 
-  return { runner, getState: () => state };
+  /** 掛上輪次串鏈（介面說明見 TurnDriver.enqueue）：結果與錯誤都交還呼叫端，鏈只記「落定」。 */
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = turnChain.then(() => task());
+    // 鏈上只留「這件工作已 settle」的事實：拋錯由呼叫端的 result 承接，不讓鏈中毒。
+    turnChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  return { runner, getState: () => state, enqueue };
 }

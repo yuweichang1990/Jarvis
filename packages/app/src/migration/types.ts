@@ -8,11 +8,11 @@
 // scene-bridge（importMermaid 解析補鍵 → await applySkeleton 上畫 → 讀場景 → exportScene；
 // 2026-07-12 起 importMermaid 只解析不上畫，上畫走 applySkeleton 單一路徑）。檔案系統同理以假件可測。
 //
-// mermaidDraft 記錄慣例（審查 M2，主 agent 裁決）：04-data §6.2 說「原 .mmd 路徑記入
-// mermaidDraft」；本模組落盤的 diagrams.json 形狀刻意沿用 dossier-writer（T-18）的
-// buildManifestJson（鍵=sceneFile、值={catalogId,name,approxNote}），並不帶 mermaidDraft
-// 欄位。該記錄以「同 basename 的 .mmd 原檔原樣保留於磁碟」慣例兌現（遷移從不刪或改 .mmd）；
-// mermaidDraft 是否落進 manifest 屬 T-18 格式的既有現實，格式收斂列 04-data §7 收尾清單。
+// mermaidDraft 顯式欄位（D6，2026-07-15 收斂原 T-26 掛帳）：遷移升級條目時把原 .mmd
+// 路徑寫進 mermaidDraft 欄位（04-data §6.2「原 .mmd 路徑記入 mermaidDraft」自此為顯式
+// 落盤，不再只靠「同 basename 的 .mmd 檔保留於磁碟」的隱含慣例）。欄位選填、向後相容：
+// 舊 manifest 沒有此欄位照樣可讀，讀取端（FileCabinet）無欄位時回退同 basename 慣例。
+// 欄位值必須過與鍵同級的正典路徑防線（safeMmdFile），不合規 fail-closed 整批中止。
 import type {
   DeleteFileOptions,
   Directory,
@@ -51,6 +51,8 @@ export interface PersistedEntry {
   catalogId: string;
   name: string;
   approxNote: string | null;
+  /** AI 草稿留檔（原 .mmd）的卷宗內正典相對路徑；選填，舊 manifest 沒有此欄位（D6）。 */
+  mermaidDraft?: string;
 }
 
 /** diagrams.json 整份（與 dossier-writer 落盤格式一致：鍵→值）。 */

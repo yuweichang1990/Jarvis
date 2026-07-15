@@ -70,10 +70,38 @@ export type ApplyOutcome =
   | { status: "completed" }
   | { status: "interrupted"; drawnBatches: number; totalBatches: number };
 
-/** 分批上畫工作：批內容對呈現層不透明；paintBatch(_, index) 把「底座＋累積前綴」整包上畫。 */
+/** 場景座標的一個點（畫布世界座標，跟著捲動與縮放走）。 */
+export interface ScenePoint {
+  x: number;
+  y: number;
+}
+
+/** 畫面座標的一個點（overlay div 用的像素座標）。 */
+export interface ViewportPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * 幽靈游標的手勢（F2b，場景座標）：point＝游標移到一個定點（節點單位）；
+ * segment＝連線時從起點滑到終點（箭頭單位）。point 的 from 與 to 相同。
+ */
+export interface CursorGesture {
+  kind: "point" | "segment";
+  from: ScenePoint;
+  to: ScenePoint;
+}
+
+/** 呈現者看到的一拍：顯示標籤與（可選的）游標手勢；內容對節奏器不透明。 */
+export interface ApplyBatchDescriptor {
+  label?: string;
+  cursor?: CursorGesture;
+}
+
+/** 分批上畫工作：批內容對呈現層不透明；paintBatch(_, index) 把該拍的完整場景整包上畫。 */
 export interface ApplyBatchJob {
-  batches: readonly { label?: string }[];
-  paintBatch: (batch: { label?: string }, index: number) => void;
+  batches: readonly ApplyBatchDescriptor[];
+  paintBatch: (batch: ApplyBatchDescriptor, index: number) => void;
 }
 
 /**

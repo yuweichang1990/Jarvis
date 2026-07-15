@@ -41,3 +41,8 @@
 | 2026-07-12 | 收回佈景主題 v1 豁免：外觀偏好接深色模式、三層 token、慣用手最小鏡像 | [2026-07-12-revoke-theme-exemption.md](2026-07-12-revoke-theme-exemption.md) |
 | 2026-07-12 | 費用晶片參數：一檔加 5 美元、八成轉黃、超限或估價失敗亮紅 | [2026-07-12-cost-chip-parameters.md](2026-07-12-cost-chip-parameters.md) |
 | 2026-07-12 | 逐字串流採樂觀顯示，紀律改寫時整段替換；膠囊四句定稿 | [2026-07-12-streaming-optimistic-display.md](2026-07-12-streaming-optimistic-display.md) |
+| 2026-07-15 | 費用累計跨重載持久化：白名單五欄、帳綁卷宗、壞資料歸零、已同意上限一起還原（D3 提案，待擁有者驗收） | [2026-07-15-cost-ledger-persistence.md](2026-07-15-cost-ledger-persistence.md) |
+| 2026-07-15 | 降生儀式補完：主軸線壓軸（最長箭頭鏈規則）、幽靈游標、改圖只有變動處動起來；reduced-motion 一次到位（F2 派工，待擁有者驗收） | [2026-07-15-birth-ritual-reveal.md](2026-07-15-birth-ritual-reveal.md) |
+| 2026-07-15 | 狀態外化光譜：三檔自選（不顯示／角落白話／微儀表）、預設不顯示、九句話術定稿、質詰熄燈、進度與異常分離（F1，待擁有者驗收） | [2026-07-15-status-externalization-spectrum.md](2026-07-15-status-externalization-spectrum.md) |
+| 2026-07-15 | 熟手快車道：傾倒門檻與話術寫死腳本、就畫／先別畫雙鍵各有可用性條件、先別畫採輕量停車旗標不持久化、跳階段刻意不做（F3，待擁有者驗收） | [2026-07-15-expert-fast-lane.md](2026-07-15-expert-fast-lane.md) |
+| 2026-07-15 | 元件戶口名簿最小版：名簿定第七份 schema、entityKey 決定性推導、簽名色純由鍵算、誕生時上妝不事後偵測、改名同步縮界（F4，待擁有者驗收） | [2026-07-15-entity-registry.md](2026-07-15-entity-registry.md) |

@@ -66,6 +66,18 @@ export type SkeletonDraft =
       approxNote: string;
     };
 
+/**
+ * 逐輪感知訊號的一筆軌跡（session.schema.json 的 turnSignal def 鏡像；D7 追加）。
+ * 由技能形態每輪落盤累積，供 golden set 重放做逐輪基準比對；app 引擎不產生新筆，
+ * 只在存狀態時原樣透傳（投影鍵表列了它，既有值才不會被整份重寫抹掉）。
+ */
+export interface TurnSignalRecord {
+  turn: number;
+  phase: Phase;
+  axisMaturity: AxisMaturity;
+  intentCategory?: IntentCategory;
+}
+
 /** 會談狀態（session.json 的記憶體形狀）。lastSceneDigest 是 §2 的新增欄位。 */
 export interface SessionState {
   phase: Phase;
@@ -79,6 +91,8 @@ export interface SessionState {
   diagrams?: DiagramEntry[];
   lastSceneDigest?: SceneDigest;
   challenges?: { angle: string; severity: "low" | "medium" | "high"; answered: boolean }[];
+  /** 逐輪訊號軌跡（D7，選填）：技能形態寫、app 引擎只透傳，見 TurnSignalRecord。 */
+  turnSignals?: TurnSignalRecord[];
 }
 
 // ── runTurn 介面（§3.7） ──────────────────────────────────────────────────
@@ -113,6 +127,30 @@ export interface TurnInput {
    * 例外隔離同 onProgress（審查 G1-4）：丟例外會被引擎接住，不中斷本輪。
    */
   onReplyDelta?: (delta: string) => void;
+  /**
+   * 與正典的已記錄偏差（比照 history 先例；F3b「就畫」，決策 2026-07-15 expert-fast-lane）：
+   * 使用者按「就畫」＝這一輪跳過「任一軸 <0.7 → 續問」的門檻判斷，直接以當前訊號呼叫
+   * 路由器（仍是查表選圖，ADR-1 不破）。未達標的軸由引擎在落盤時標成推測
+   * （fastLane.markSkippedAxes）。感知訊號驗不過時照舊 fail-closed 不畫。選填、不帶照舊。
+   */
+  forceDraw?: boolean;
+  /**
+   * 與正典的已記錄偏差（同上；F3b「先別畫」）：上一個動作是使用者把剛交付的圖先放著。
+   * 為 true 時提示配方追加一句情境（fastLane.PARKED_PAUSE_LINE），讓模型自然回到續問。
+   * 由呼叫端（turnDriver）在停車後的下一輪帶入一次。選填、不帶照舊。
+   */
+  parkedPause?: boolean;
+  /**
+   * 與正典的已記錄偏差（比照 history 先例；D1 真取消）：使用者喊停的訊號。選填、
+   * 不傳照舊。有傳時引擎把同一顆 signal 放進每個模型呼叫的請求（app 層轉交官方 SDK
+   * 的 per-request AbortSignal，真掐斷對 api.anthropic.com 的串流），並在各步邊界
+   * 檢查：一旦中止就丟 TurnAbortedError 收手——那是使用者的意圖，不是 API 失敗，
+   * 呼叫端不得走錯誤保底話術。收手有邊界：最後一個看哨點在起草串流結束後、上畫
+   * 開始前——趕在那之前喊停，該輪不上畫、不落盤、不存狀態；一旦開始上畫（drawCommit
+   * 的 paintDraft 起跑）就不再看哨，畫布是真相源，該輪照常走完落盤與存狀態。
+   * 已收 token 由 ApiClient 的 finally 入帳防呆照實記帳（中止不漏帳）。
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -124,6 +162,11 @@ export interface TurnResult {
   signal: PerceptionSignal;
   dossierWrites: string[];
   warnings?: string[];
+  /**
+   * 本輪剛交付一張圖（F3b：草稿上畫且卷宗條目已落盤才算；只在 true 時出現）。
+   * 呼叫端據此決定「先別畫」鍵要不要亮——只有剛交付過的圖才有「先放著」可言。
+   */
+  diagramDelivered?: boolean;
 }
 
 // ── 注入介面（引擎不直接碰 Excalidraw、金鑰、網路、檔案系統） ────────────────
@@ -156,6 +199,8 @@ export interface EngineStreamRequest {
   messages: ChatMessage[];
   tools: ToolDefinition[];
   maxTokens: number;
+  /** 使用者喊停的訊號（D1 真取消）：選填；有帶時 app 層原封不動轉交 SDK 的 per-request signal。 */
+  signal?: AbortSignal;
 }
 
 export interface EngineStreamEvent {

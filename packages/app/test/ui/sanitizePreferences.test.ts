@@ -12,8 +12,20 @@ describe("sanitizePreferences", () => {
       penOnly: false,
       handedness: "left",
       appearance: "dark",
+      statusExternalization: "ambient",
     };
     expect(sanitizePreferences(raw)).toEqual(raw);
+  });
+
+  it("statusExternalization 三檔白名單：合法值收、非法值丟（F1 狀態外化光譜）", () => {
+    expect(sanitizePreferences({ statusExternalization: "hidden" })).toEqual({
+      statusExternalization: "hidden",
+    });
+    expect(sanitizePreferences({ statusExternalization: "meter" })).toEqual({
+      statusExternalization: "meter",
+    });
+    expect(sanitizePreferences({ statusExternalization: "loud" })).toEqual({});
+    expect(sanitizePreferences({ statusExternalization: 1 })).toEqual({});
   });
 
   it("非物件輸入（null、陣列、字串、數字）一律回空物件", () => {

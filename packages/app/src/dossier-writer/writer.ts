@@ -11,6 +11,7 @@
 // 由 saveSession 寫、且它收到的是引擎已投影過的 schema-valid 狀態；避免 commitPlan 誤把
 // 帶 lastSceneDigest（schema 尚無此欄）的暫態 session 判為不合法。
 import { JARVIS_DIRECTORY_DOCUMENTS, JARVIS_ENCODING_UTF8, type Directory } from "../platform/types";
+import { safeMmdFile } from "../lib/safeManifestKey";
 import { SchemaValidationError, validate } from "jarvis-core/src/validate";
 import {
   canonicalizeScene,
@@ -67,14 +68,21 @@ function buildDocFiles(plan: CommitInput, lastUpdated: string): FileEntry[] {
   return files;
 }
 
-// diagrams.json：鍵為 sceneFile、值為 {catalogId, name, approxNote}，鍵排序（決定性）。
+// diagrams.json：鍵為 sceneFile、值為 {catalogId, name, approxNote[, mermaidDraft]}，
+// 鍵排序（決定性）。mermaidDraft（D6）：manifest 層的 mermaidDraft 是「卷宗內正典 .mmd
+// 路徑」（遷移產物的草稿留檔）；引擎 session 層的同名欄位目前裝的是 Mermaid 原文
+// （engine 的 buildDiagramEntry 放 draft.source，僅供 session 追溯），不是路徑——所以
+// 這裡過 safeMmdFile 正典化：是正典路徑才落欄位，原文或其他非路徑值一律不寫進 manifest
+// （../ 逃逸與絕對路徑更早已被 validatePlan 整批拒寫）。兩層語意的收斂另列已知債。
 function buildManifestJson(diagrams: DiagramEntry[]): string {
   const manifest: Record<string, unknown> = {};
   for (const d of [...diagrams].sort((a, b) => a.sceneFile.localeCompare(b.sceneFile))) {
+    const draftPath = d.mermaidDraft === undefined ? null : safeMmdFile(d.mermaidDraft);
     manifest[d.sceneFile] = {
       catalogId: d.catalogId,
       name: d.name,
       approxNote: d.approxNote ?? null,
+      ...(draftPath === null ? {} : { mermaidDraft: draftPath }),
     };
   }
   return JSON.stringify(manifest, null, 2) + "\n";

@@ -185,6 +185,20 @@ describe("validatePlan - 路徑逃逸防護（O-1）", () => {
     };
     expect(validatePlan(plan, MINI_CATALOG).some((e) => e.includes("O-1"))).toBe(true);
   });
+
+  // D6 釘住：mermaidDraft 與 sceneFile 走同一道路徑檢查（pathFields 已涵蓋，這裡防回歸）。
+  it("mermaidDraft 逃逸（../evil.mmd）與絕對路徑 → 錯誤含 O-1", () => {
+    const escape: DossierWritePlan = {
+      dossierRoot: ROOT,
+      diagrams: [bridgeEntry({ mermaidDraft: "../evil.mmd" })],
+    };
+    expect(validatePlan(escape, MINI_CATALOG).some((e) => e.includes("O-1"))).toBe(true);
+    const absolute: DossierWritePlan = {
+      dossierRoot: ROOT,
+      diagrams: [bridgeEntry({ mermaidDraft: "/etc/evil.mmd" })],
+    };
+    expect(validatePlan(absolute, MINI_CATALOG).some((e) => e.includes("O-1"))).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------

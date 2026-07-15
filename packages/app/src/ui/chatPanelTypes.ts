@@ -15,6 +15,16 @@ export type { TurnStep };
 export interface ChatTurnRequest {
   userText: string;
   canvasChanged?: boolean;
+  /**
+   * F3b「就畫」（熟手快車道，決策 2026-07-15 expert-fast-lane）：這一輪跳過門檻判斷、
+   * 直接查表選圖（引擎的 forceDraw；ADR-1 選圖仍在 LLM 之外）。選填、不帶照舊。
+   */
+  forceDraw?: boolean;
+  /**
+   * F3b「先別畫」：上一輪剛把交付的圖放著，這一輪回到續問（引擎的 parkedPause）。
+   * 由組裝層在停車後的下一輪帶一次。選填、不帶照舊。
+   */
+  parkedPause?: boolean;
 }
 
 /**
@@ -48,6 +58,13 @@ export interface ChatTurnEvent {
    * 目前唯一用途是費用超限的「再花約 5 美元繼續」（決策 2026-07-12 cost-chip-parameters）。
    */
   action?: ChatMessageAction;
+  /**
+   * 本輪剛交付一張圖（kind "done" 才帶；F3b，決策 2026-07-15 expert-fast-lane）：
+   * 引擎的 TurnResult.diagramDelivered 經接線層原樣掛在收尾的 done 事件上，
+   * 讓面板決定「先別畫」接棒鍵要不要亮——只有剛交付過的圖才有「先放著」可言。
+   * 沒交付圖的輪、超限攔停輪、中止輪都不帶（面板據此隱藏該鍵）。
+   */
+  diagramDelivered?: boolean;
 }
 
 /**
@@ -176,4 +193,12 @@ export const CHAT_COPY = {
    * （晶片路徑＝晶片保持可按，再按一次；驗鑰路徑＝再驗一次鑰）。
    */
   resendBlocked: "上一句還在跑。你的話我留著，等這輪說完再試一次就會送出。",
+  /**
+   * F3b 熟手快車道雙鍵（決策 2026-07-15 expert-fast-lane）：兩顆低調接棒鍵，
+   * 視覺次於送出鍵、不搶新手注意。「就畫」常駐；「先別畫」只在剛交付過一張圖後才出現。
+   */
+  justDrawLabel: "就畫",
+  dontDrawLabel: "先別畫",
+  /** 按「先別畫」後在鍵下方逐字回饋的一句話（安靜、不宣告模式）。 */
+  dontDrawAck: "好，圖先放著，我們繼續聊。",
 } as const;

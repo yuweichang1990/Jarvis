@@ -16,6 +16,7 @@
 import { AI_META_KEY, aiMetaOf } from "./aiMeta";
 import { planSkeletonApplication, removeAiBatch } from "./applySkeleton";
 import { validateSkeletonBatch } from "./buildSkeletons";
+import { orderBatchesForPeak } from "./peakOrder";
 import type { ImportedSkeleton } from "./importMermaid";
 import type { ApplyMode, ConvertFn, ExcalidrawElementLike, SkeletonElement } from "./types";
 
@@ -66,7 +67,8 @@ function isPreConvertedBatch(sk: ApplyBatchSource): sk is readonly ImportedSkele
  * 依語意單位分組：元素若以 containerId 綁在批內某個根元素上（容器的字、箭頭的標籤），
  * 就併入該根的單位，否則自成新單位的根。單位順序＝根元素在 added 裡的先後，承襲
  * 建構層的節點 → 外框 → 箭頭；子元素不論在輸出裡排多遠（真轉換器把綁定文字排在
- * 尾端），都跟著它的根一起亮相。
+ * 尾端），都跟著它的根一起亮相。分組後再過 orderBatchesForPeak（F2a 峰值儀式）：
+ * 主軸箭頭鏈壓軸登場——只改「亮相順序」，最終場景仍由 added 原序決定（z-order 不動）。
  */
 function groupBySemanticUnit(added: readonly ExcalidrawElementLike[]): ExcalidrawElementLike[][] {
   const batches: ExcalidrawElementLike[][] = [];
@@ -102,7 +104,7 @@ function planPreConverted(
   const base = removeAiBatch(existing, frameTag);
   const stripped = tagged.map(({ semanticKey: _validationOnly, ...rest }) => rest);
   const added = convert(stripped, { regenerateIds: false });
-  return { base, added, batches: groupBySemanticUnit(added) };
+  return { base, added, batches: orderBatchesForPeak(groupBySemanticUnit(added)) };
 }
 
 /**
@@ -124,7 +126,7 @@ export function planBatches(
     mode,
     convert,
   );
-  return { base, added, batches: groupBySemanticUnit(added) };
+  return { base, added, batches: orderBatchesForPeak(groupBySemanticUnit(added)) };
 }
 
 /** 批次的顯示標籤（除錯與呈現用）：取單位根元素的語意鍵。 */

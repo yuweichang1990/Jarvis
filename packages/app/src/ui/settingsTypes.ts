@@ -24,6 +24,14 @@ export type Appearance = "light" | "dark" | "system";
 export type Handedness = "left" | "right";
 
 /**
+ * 狀態外化光譜（F1，決策 2026-07-15 status-externalization-spectrum）：
+ * 使用者自選「要不要看到 jarvis 對這場設計聊到哪的感覺」。
+ * hidden＝什麼都不顯示（預設，現狀）；ambient＝角落一行白話；meter＝頂欄三顆小點。
+ * 三檔都永遠不出現數字或分數——進度隱形鐵律禁的是成績單，不是使用者自選的環境訊號。
+ */
+export type StatusExternalization = "hidden" | "ambient" | "meter";
+
+/**
  * 使用者偏好（不含金鑰）。全部走 PreferencesStore 持久化，與金鑰儲存分開。
  * 註（pen-only 方案 a/b 收斂）：這裡只管「pen-only 開或關」這一個使用者旋鈕；
  * 底層筆手分工要用方案 a（Excalidraw 內建 penMode）還是方案 b（宿主攔截）是 CanvasHost 的實作細節，
@@ -42,6 +50,8 @@ export interface Preferences {
   handedness: Handedness;
   /** 外觀。 */
   appearance: Appearance;
+  /** 狀態外化：hidden（不顯示，預設）／ambient（角落白話句）／meter（頂欄三顆小點）。 */
+  statusExternalization: StatusExternalization;
 }
 
 /**
@@ -78,6 +88,13 @@ export function sanitizePreferences(raw: unknown): Partial<Preferences> {
   if (src.appearance === "light" || src.appearance === "dark" || src.appearance === "system") {
     out.appearance = src.appearance;
   }
+  if (
+    src.statusExternalization === "hidden" ||
+    src.statusExternalization === "ambient" ||
+    src.statusExternalization === "meter"
+  ) {
+    out.statusExternalization = src.statusExternalization;
+  }
   return out;
 }
 
@@ -89,6 +106,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   penOnly: true,
   handedness: "right",
   appearance: "system",
+  // 預設不顯示（不改變既有使用者的體驗）；要不要換預設，等擁有者實測後再議（見決策紀錄）。
+  statusExternalization: "hidden",
 };
 
 /** 設定頁的固定文案（zh-TW 白話、不宣告模式切換；金鑰結果話術另取自 KEY_VERDICT_MESSAGES）。 */
@@ -128,6 +147,11 @@ export const SETTINGS_COPY = {
   appearanceLight: "淺色",
   appearanceDark: "深色",
   appearanceSystem: "跟隨系統",
+  statusExternalization: "設計進展的顯示",
+  statusExternalizationHint: "顯示 jarvis 感覺這場聊到哪；只有白話，不會有數字或分數。",
+  statusHidden: "不顯示（預設）",
+  statusAmbient: "角落一行白話",
+  statusMeter: "頂欄三顆小點",
   on: "開",
   off: "關",
 } as const;

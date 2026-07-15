@@ -19,9 +19,24 @@ export type {
 // 進度膠囊（決策 2026-07-12 streaming-optimistic-display）：五步進度的拍板句。
 export { stepLabel } from "./stepCapsule";
 
+// F3 熟手快車道（決策 2026-07-15 expert-fast-lane）：命令面板浮層與決定性指令映射。
+export { CommandPalette } from "./CommandPalette";
+export type { CommandPaletteProps } from "./CommandPalette";
+export {
+  PALETTE_COMMANDS,
+  PALETTE_COPY,
+  resolvePaletteAction,
+} from "./commandPaletteActions";
+export type { PaletteAction, PaletteCommandDef, PaletteCommandId } from "./commandPaletteActions";
+
 // CostLamp（費用修復包，決策 2026-07-12 cost-chip-parameters）：頂欄費用小燈。
 export { CostLamp, costLampAriaLabel } from "./CostLamp";
 export type { CostLampProps } from "./CostLamp";
+
+// 狀態外化光譜（F1，決策 2026-07-15 status-externalization-spectrum）：
+// 角落白話環境句、頂欄微儀表與熄燈判定。
+export { AmbientStatusLine, MaturityMeter, statusQuiet } from "./StatusExternalization";
+export type { AmbientStatusLineProps, MaturityMeterProps } from "./StatusExternalization";
 
 // CanvasHost（T-22）：畫布宿主。
 export { CanvasHost } from "./CanvasHost";
@@ -66,6 +81,7 @@ export type {
   Preferences,
   PreferencesStore,
   SettingsKeyVault,
+  StatusExternalization,
 } from "./settingsTypes";
 
 // 佈景主題（決策 2026-07-12 revoke-theme-exemption）：三層 token 的元件層常數與

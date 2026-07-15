@@ -24,16 +24,21 @@ export interface CollectedStream {
  * 把一次串流收乾：文字增量串接、工具呼叫收集、error 事件連同分類如實帶出（不吞錯）。
  * 選填 sink（決策 2026-07-12 streaming-optimistic-display）：每段文字增量「先轉送、
  * 再累積」——有沒有接 sink，回傳值完全相同（sink 只旁聽，不改變收乾結果）。
+ * 選填 signal（D1 真取消）：一旦中止就停止收流——已在途的事件不再進處理、下一個
+ * 事件不再拉（迴圈 break 會順手關掉上游 generator，app 層的入帳 finally 照常執行）；
+ * 中止後該不該收手是呼叫端的事（各步邊界用 throwIfAborted 拍板）。
  */
 export async function collectStream(
   stream: AsyncIterable<EngineStreamEvent>,
   sink?: (delta: string) => void,
+  signal?: AbortSignal,
 ): Promise<CollectedStream> {
   let text = "";
   const toolCalls: { name: string; input: unknown }[] = [];
   let error: string | undefined;
   let errorKind: TurnErrorKind | undefined;
   for await (const e of stream) {
+    if (signal?.aborted) break; // 中止後：已在途的事件不再進入處理
     if (e.kind === "text_delta") {
       const delta = e.textDelta ?? "";
       if (delta !== "") sink?.(delta);
@@ -43,6 +48,7 @@ export async function collectStream(
       error = e.errorMessage ?? "未知錯誤";
       errorKind = e.errorKind;
     }
+    if (signal?.aborted) break; // 中止發生在處理中（例如 sink 內）：不再拉下一個事件
   }
   return { text, toolCalls, error, errorKind };
 }
@@ -169,6 +175,7 @@ const SESSION_PROJECTION_KEYS = [
   "intentCategory",
   "lastUserIntent",
   "axisMaturity",
+  "turnSignals",
   "dossier",
   "challengeConsent",
   "contradictions",

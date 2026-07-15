@@ -44,6 +44,40 @@ export interface WebCryptoStorageOptions {
   cryptoApi?: Crypto;
 }
 
+/** 純記憶體的 Storage 替身：介面同 localStorage，值只活在閉包、重載即消失。 */
+function createMemoryStorageArea(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length(): number {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key: string) => map.get(key) ?? null,
+    key: (index: number) => [...map.keys()][index] ?? null,
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+  };
+}
+
+/**
+ * 預設儲存區的安全取得（B2 追修，2026-07-15）：瀏覽器封鎖網站資料時，連 localStorage
+ * 「屬性存取本身」都會拋 SecurityError——這發生在組裝層 render 期間，等於整個 app
+ * 開場白畫面。摸不到就退純記憶體替身：「記住我」這次降級成只記本場（密文只活在
+ * 記憶體），app 照常可用；留一筆 console.warn，不靜默吞掉。
+ */
+function safeDefaultStorageArea(): Storage {
+  try {
+    return globalThis.localStorage;
+  } catch (err) {
+    console.warn("[jarvis] 瀏覽器封鎖網站資料，金鑰「記住我」這次只記在記憶體", err);
+    return createMemoryStorageArea();
+  }
+}
+
 /**
  * 記住我：AES-GCM(256) 加密後存 localStorage，包裝鑰匙存 IndexedDB（不可匯出）。
  * 誠實界線：這擋得住「翻 localStorage 的旁人與外掛」，擋不住能跑任意程式碼的同源攻擊，
@@ -51,7 +85,7 @@ export interface WebCryptoStorageOptions {
  * fail-closed：密文解不開（被竄改、鑰匙遺失）一律回 null 並清掉壞條目，不回傳壞資料。
  */
 export function createWebCryptoLocalStorage(opts: WebCryptoStorageOptions = {}): KeyStorage {
-  const area = opts.storageArea ?? globalThis.localStorage;
+  const area = opts.storageArea ?? safeDefaultStorageArea();
   const keyStore = opts.cryptoKeyStore ?? createIndexedDbCryptoKeyStore();
   const crypto = opts.cryptoApi ?? globalThis.crypto;
 

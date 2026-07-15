@@ -77,7 +77,7 @@ describe("buildDossierView 卷宗檔案清單", () => {
   });
 
   it("近似圖顯示名加「(近似)」，一般圖不加", () => {
-    const plain = { sceneFile: "d/x.scene.json", name: "能力圖", approxNote: null, svgPath: null, orphan: null } as const;
+    const plain = { sceneFile: "d/x.scene.json", name: "能力圖", approxNote: null, svgPath: null, mermaidDraftPath: null, orphan: null } as const;
     expect(displayDiagramName(plain)).toBe("能力圖");
   });
 
@@ -95,6 +95,59 @@ describe("buildDossierView 卷宗檔案清單", () => {
     // 真實檔以「未登記」孤兒身分出現，不被 ../ 鍵冒名頂替
     const real = view.diagrams.find((d) => d.sceneFile === "diagrams/00-bridge.scene.json");
     expect(real?.orphan).toBe("unlisted");
+  });
+
+  it("mermaidDraft（D6）：manifest 顯式欄位優先——欄位合法且檔案在 → 帶草稿路徑", () => {
+    const view = buildDossierView({
+      name: "d",
+      rootFiles: [],
+      diagramFiles: ["00-bridge.scene.json", "legacy-bridge.mmd"],
+      manifest: {
+        "diagrams/00-bridge.scene.json": { name: "開場橋接圖", mermaidDraft: "diagrams/legacy-bridge.mmd" },
+      },
+    });
+    // 顯式欄位可指向不同 basename 的草稿檔（隱含慣例做不到的情況）
+    expect(view.diagrams[0].mermaidDraftPath).toBe("diagrams/legacy-bridge.mmd");
+  });
+
+  it("mermaidDraft（D6）：無欄位時回退舊慣例——同 basename 的 .mmd 在磁碟 → 帶路徑；不在 → null", () => {
+    const view = buildDossierView({
+      name: "d",
+      rootFiles: [],
+      diagramFiles: ["a.scene.json", "a.mmd", "b.scene.json"],
+      manifest: {
+        "diagrams/a.scene.json": { name: "有草稿" },
+        "diagrams/b.scene.json": { name: "沒草稿" },
+      },
+    });
+    expect(view.diagrams.find((d) => d.sceneFile === "diagrams/a.scene.json")!.mermaidDraftPath).toBe(
+      "diagrams/a.mmd",
+    );
+    expect(view.diagrams.find((d) => d.sceneFile === "diagrams/b.scene.json")!.mermaidDraftPath).toBeNull();
+  });
+
+  it("mermaidDraft（D6）紅例：欄位夾帶 ../ 逃逸 → fail-closed 回 null，原始值不進任何路徑欄位", () => {
+    const view = buildDossierView({
+      name: "d",
+      rootFiles: [],
+      diagramFiles: ["00-bridge.scene.json", "00-bridge.mmd"],
+      manifest: {
+        "diagrams/00-bridge.scene.json": { name: "圖", mermaidDraft: "../../etc/passwd.mmd" },
+      },
+    });
+    const d = view.diagrams[0];
+    expect(d.mermaidDraftPath).toBeNull(); // 不採信、也不回退慣例（欄位在但壞掉＝資料可疑）
+    expect(JSON.stringify(view)).not.toContain("passwd"); // 原始值絕不外流
+  });
+
+  it("mermaidDraft（D6）：欄位合法但草稿檔不在磁碟 → null（誠實缺席，不憑空造路徑）", () => {
+    const view = buildDossierView({
+      name: "d",
+      rootFiles: [],
+      diagramFiles: ["a.scene.json"],
+      manifest: { "diagrams/a.scene.json": { name: "圖", mermaidDraft: "diagrams/gone.mmd" } },
+    });
+    expect(view.diagrams[0].mermaidDraftPath).toBeNull();
   });
 
   it("H1：正典鍵通過、缺前綴與多層路徑一律 invalid", () => {

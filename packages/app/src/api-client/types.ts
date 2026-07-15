@@ -28,6 +28,13 @@ export interface StreamRequest {
   tools: ToolDefinition[];
   maxTokens: number;
   attachScreenshot?: Blob;
+  /**
+   * 使用者喊停的訊號（D1 真取消）：選填；有帶時原封不動交給官方 SDK 的
+   * per-request AbortSignal——abort 一按，對 api.anthropic.com 的 SSE 連線真的斷，
+   * BYOK 的 token 不再繼續燒。中止不是失敗：事件流安靜收尾（不吐 error），
+   * 已收 token 照樣走 finally 入帳。
+   */
+  signal?: AbortSignal;
 }
 
 /** 本次呼叫的用量彙整（usage 事件掛帶）。cacheCreationTokens＝快取寫入量，計費 1.25 倍輸入價。 */
@@ -93,10 +100,18 @@ export interface RawStreamEvent {
   usage?: { output_tokens?: number };
 }
 
+/** SDK 每請求選項的最小結構視圖（官方 RequestOptions 的子集，目前只用 signal）。 */
+export interface SdkRequestOptions {
+  signal?: AbortSignal;
+}
+
 /** SDK 用戶端的最小結構視圖，供測試以假件替換。 */
 export interface SdkClientLike {
   messages: {
-    create(params: Record<string, unknown>): Promise<AsyncIterable<RawStreamEvent>>;
+    create(
+      params: Record<string, unknown>,
+      options?: SdkRequestOptions,
+    ): Promise<AsyncIterable<RawStreamEvent>>;
   };
 }
 

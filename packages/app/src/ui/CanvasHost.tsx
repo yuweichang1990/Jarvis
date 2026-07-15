@@ -13,10 +13,12 @@
 // Excalidraw（違者 tools/arch-guardrails 會擋）。
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "../scene-bridge/excalidrawMount";
-import { bindExcalidrawApi } from "../scene-bridge/index";
+import { bindExcalidrawApi, sceneToViewport } from "../scene-bridge/index";
 import type { ExcalidrawApiLike } from "../scene-bridge/types";
 import { attachPenOnlyInterceptor } from "../spike/penOnlyHostInterceptor";
+import { DEFAULT_BATCH_INTERVAL_MS } from "./batchScheduler";
 import { CheatSheetOverlay } from "./CheatSheetOverlay";
+import { activeCursorGesture, GhostCursor } from "./GhostCursor";
 import { DEFAULT_PEN_ONLY, isHumanInkStart, resolvePenOnly } from "./penOnlyMode";
 import { prefersReducedMotion, TOKENS } from "./theme";
 import { useBatchDrawing } from "./useBatchDrawing";
@@ -68,6 +70,7 @@ export function CanvasHost({
   reducedMotion = prefersReducedMotion(),
   uiTheme,
   handedness = "right",
+  toScreen = sceneToViewport,
 }: CanvasHostProps) {
   const InjectedMount = mount;
   const { builtinPenMode, hostInterception } = resolvePenOnly(penOnly);
@@ -75,6 +78,13 @@ export function CanvasHost({
   // 兩顆一起換邊、不會互撞（決策 2026-07-12 revoke-theme-exemption 第 4 條）。
   const mirrored = handedness === "left";
   const { drawState, interrupt } = useBatchDrawing(drawing, clock, onHumanInterrupt, reducedMotion);
+
+  // 幽靈游標（F2b）：AI 上畫中且沒有 reduced-motion 才出；人一動筆（interrupt →
+  // drawState.active 熄）立刻消失讓位。目標＝下一批的手勢（游標先到位、元素再登場）。
+  const ghostGesture =
+    !reducedMotion && drawState.active && drawing
+      ? activeCursorGesture(drawing.batches, drawState.drawnBatches)
+      : null;
 
   const surfaceRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
@@ -136,6 +146,15 @@ export function CanvasHost({
           </Suspense>
         )}
       </div>
+
+      {ghostGesture !== null && (
+        <GhostCursor
+          gesture={ghostGesture}
+          toScreen={toScreen}
+          clock={clock}
+          travelMs={drawing?.intervalMs ?? DEFAULT_BATCH_INTERVAL_MS}
+        />
+      )}
 
       {drawState.active && (
         <div

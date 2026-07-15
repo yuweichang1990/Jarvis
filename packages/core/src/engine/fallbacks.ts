@@ -68,3 +68,11 @@ export function drawInterruptedByHumanReply(
 export function drawInterruptedBeforeStartReply(baseReply: string): string {
   return `${baseReply}\n\n你動筆了，我先停手——這張圖一段都還沒畫上；想讓我畫就說一聲。`;
 }
+
+/**
+ * F3b「就畫」但路由查無命中（NoRouteError）：使用者明確要圖，不能無聲跳過——
+ * 誠實說訊號還選不出圖（一般輪查無命中沿用既有行為：記 no_route、回覆不加話）。
+ */
+export function noRouteForcedReply(baseReply: string): string {
+  return `${baseReply}\n\n現在的訊號還選不出圖——再多聊一兩句，訊號一到位我就直接畫。`;
+}

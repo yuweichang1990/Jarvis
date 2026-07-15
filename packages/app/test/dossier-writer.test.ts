@@ -168,6 +168,57 @@ describe("commitPlan - 場景檔規範化序列化", () => {
 });
 
 // ---------------------------------------------------------------------------
+// D6：diagrams.json 的 mermaidDraft 欄位顯式化
+// ---------------------------------------------------------------------------
+
+describe("commitPlan - diagrams.json 的 mermaidDraft（D6）", () => {
+  const manifestOf = (fs: FakeFs) => JSON.parse(fs.files.get(`${ROOT}/.design/diagrams.json`)!);
+
+  it("條目帶正典 .mmd 草稿路徑 → diagrams.json 顯式寫入 mermaidDraft", async () => {
+    const fs = new FakeFs();
+    const scene = new FakeSceneSource({ scene: {}, svg: "<svg/>" });
+    await makeWriter(fs, scene).commitPlan({
+      diagrams: [{ ...BRIDGE, mermaidDraft: "diagrams/00-bridge.mmd" }],
+    });
+    expect(manifestOf(fs)["diagrams/00-bridge.scene.json"].mermaidDraft).toBe("diagrams/00-bridge.mmd");
+  });
+
+  it("條目無 mermaidDraft → manifest 形狀與舊版相同（不強塞 null，向後相容）", async () => {
+    const fs = new FakeFs();
+    const scene = new FakeSceneSource({ scene: {}, svg: "<svg/>" });
+    await makeWriter(fs, scene).commitPlan({ diagrams: [BRIDGE] });
+    expect(manifestOf(fs)["diagrams/00-bridge.scene.json"]).toEqual({
+      catalogId: "bridge",
+      name: "開場橋接圖",
+      approxNote: "無原生橋接圖型別，以 4 欄 flowchart 近似",
+    });
+  });
+
+  it("引擎現況：mermaidDraft 裝的是 Mermaid 原文（非路徑）→ 不落入 manifest 的路徑欄位", async () => {
+    const fs = new FakeFs();
+    const scene = new FakeSceneSource({ scene: {}, svg: "<svg/>" });
+    await makeWriter(fs, scene).commitPlan({
+      diagrams: [{ ...BRIDGE, mermaidDraft: "flowchart TD\n  A-->B" }],
+    });
+    const entry = manifestOf(fs)["diagrams/00-bridge.scene.json"];
+    expect(entry.mermaidDraft).toBeUndefined();
+    expect(JSON.stringify(entry)).not.toContain("A-->B"); // 原文內容絕不進 manifest
+  });
+
+  it("紅例：mermaidDraft 夾帶 ../ 逃逸 → 整批拒寫、零檔案落地（與 sceneFile 同級防線）", async () => {
+    const fs = new FakeFs();
+    const scene = new FakeSceneSource({ scene: {}, svg: "" });
+    await expect(
+      makeWriter(fs, scene).commitPlan({
+        diagrams: [{ ...BRIDGE, mermaidDraft: "../../etc/passwd.mmd" }],
+      }),
+    ).rejects.toBeInstanceOf(DossierWriteError);
+    expect(fs.writeCalls).toHaveLength(0);
+    expect(fs.files.size).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // fail-closed：驗證未過 → 一個檔案都不寫
 // ---------------------------------------------------------------------------
 

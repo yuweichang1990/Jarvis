@@ -1,0 +1,24 @@
+# 本機工作樹掃描專用設定（只給 npm run scan:secrets 用）。
+# 白話：這份設定「繼承」根目錄的 .gitleaks.toml（CI 用的主設定），
+# 再多放行幾個建置產物目錄。這些目錄是打包工具的輸出、已被 .gitignore 排除，
+# 內容含第三方套件 Excalidraw 上游自帶的公開 Firebase 用戶端設定
+# （Firebase 的 apiKey 本來就是設計成放在前端的公開識別碼，不是伺服器秘密）。
+#
+# 為什麼拆成兩份設定：路徑放行只該在本機掃工作樹（dir 模式）時生效；
+# CI 掃 git 內容用的主設定刻意不含任何路徑放行——就算有人用 git add -f
+# 把這些目錄強制 commit 進版本庫，CI 一樣會報警，不會有盲區。
+#
+# 注意：[extend] 的相對路徑是以「執行時的工作目錄」解析，不是以本檔案位置解析；
+# scan-secrets.mjs 會把工作目錄設在 repo 根，所以這裡直接寫 .gitleaks.toml。
+
+[extend]
+path = ".gitleaks.toml"
+
+[[allowlists]]
+description = "建置產物目錄（gitignored；Excalidraw 上游的公開 Firebase 設定會在此出現）"
+# dir 模式回報絕對路徑，所以不能用 ^ 錨定 repo 根，改用 (^|/) 確保對到完整目錄名。
+paths = [
+  '''(^|/)out/desktop-dist/''',
+  '''(^|/)packages/[^/]+/dist/''',
+  '''(^|/)packages/shell/android/app/src/main/assets/public/''',
+]
