@@ -1,6 +1,7 @@
 """C-09 逐字稿程式化檢查器。
 
-讀取對談逐字稿（JSON 陣列），逐輪檢查四條不變式（R1–R4），
+讀取對談逐字稿（JSON 陣列），逐輪檢查不變式 R1–R4、
+對最後一輪加驗收場峰終重排（R5），
 並根據 catalog 驗證產出圖的 id 是否合法。
 
 CLI 用法：
@@ -228,6 +229,72 @@ def check_r4(diagram_ids: list[str], catalog_ids: set[str]) -> list[str]:
     return [did for did in diagram_ids if did not in catalog_ids]
 
 
+# R5 收場標記（啟發式、從寬）：成果區塊與缺口區塊各自的辨識詞
+_R5_ACHIEVEMENT_MARKERS = ("成果", "拿到了", "拿到的")
+_R5_DEFICIT_MARKERS = ("還缺", "缺口")
+
+# 清單項起頭樣式：-、*（不含 ** 粗體行）、•、「1.」「2)」「3、」、圈號數字
+_R5_LIST_ITEM_RE = re.compile(r"^\s*(?:-|\*(?!\*)|•|\d+[.)、]|[①②③④⑤⑥⑦⑧⑨⑩])")
+
+# 句子結束符：判斷「缺口句之後有沒有再接新句子」用
+_R5_SENTENCE_END_RE = re.compile(r"[。！？!?]")
+
+# 缺口詞要落在行首這麼多字以內，該行才算「在報缺口」；
+# 落在句中的（例：鉤子句「下次回來，把還缺的歸還提醒畫出來」）不算。
+_R5_DEFICIT_STATEMENT_MAX_OFFSET = 4
+
+
+def _r5_first_marker_offset(line: str) -> int:
+    """回傳行內最早出現的缺口詞位置；沒有缺口詞回 -1。"""
+    hits = [line.find(m) for m in _R5_DEFICIT_MARKERS if m in line]
+    return min(hits) if hits else -1
+
+
+def check_r5(assistant_text: str) -> bool:
+    """R5 收場峰終重排：收場不得「結束在缺口上」→ True（違規）。
+
+    2026-07-12 收場峰終重排（docs/decisions/2026-07-12-closing-peak-end-reorder.md）：
+    收場順序為「先報成果 → 照實列缺 → 收在成就與下一步鉤子」，
+    最後一句必須回到成就與下一步，不能結束在缺口清單或缺口陳述上。
+
+    啟發式、從寬（寧可放行、避免誤報）：
+    - 同時認得出「成果」與「缺口／還缺」標記才判；標記不齊全一律放行。
+    - 從尾巴往回認「最後一個區塊」：結尾連續的清單項＋其上第一個非清單行
+      （區塊頭）。區塊頭在行首附近點名缺口才算缺口區塊——鉤子句在句中自然
+      提到缺口詞（「下次回來，把還缺的…畫出來」）不算違規。
+    - 區塊頭就是全文最後一行時，再看缺口句之後有沒有接新句子（成就＋鉤子）
+      ——有就合規，沒有才算「結束在缺口陳述上」。
+    只應該對最後一輪呼叫本函式；程式碼圍欄內的文字不計入。
+    """
+    text = _strip_code_fences(assistant_text)
+    has_achievement = any(m in text for m in _R5_ACHIEVEMENT_MARKERS)
+    has_deficit = any(m in text for m in _R5_DEFICIT_MARKERS)
+    if not (has_achievement and has_deficit):
+        return False
+
+    lines = [line for line in text.splitlines() if line.strip()]
+    idx = len(lines) - 1
+    while idx >= 0 and _R5_LIST_ITEM_RE.match(lines[idx]):
+        idx -= 1
+    if idx < 0:
+        return False  # 全文都是清單項，認不出區塊頭 → 從寬放行
+
+    anchor = lines[idx].strip()
+    offset = _r5_first_marker_offset(anchor)
+    if offset < 0 or offset > _R5_DEFICIT_STATEMENT_MAX_OFFSET:
+        # 最後區塊的頭不點名缺口（收在成就／鉤子），或缺口詞只在句中
+        # 出現（鉤子句自然提及）→ 合規
+        return False
+    if idx < len(lines) - 1:
+        return True  # 缺口區塊頭＋缺口清單收尾 → 違規
+    # 區塊頭就是全文最後一行：缺口句之後還接了新句子（成就＋鉤子）→ 合規
+    tail = anchor[offset:]
+    end = _R5_SENTENCE_END_RE.search(tail)
+    if end is not None and tail[end.end():].strip():
+        return False
+    return True  # 缺口陳述是全文最後的內容 → 違規
+
+
 # ══════════════════════════════════════════════════
 # 主檢查器
 # ══════════════════════════════════════════════════
@@ -236,7 +303,12 @@ def check_transcript(turns: list[dict], catalog: list[dict]) -> list[dict]:
     """對已驗證結構的逐字稿執行 R1–R4 規則，回傳所有違規物件清單。
 
     違規物件格式：{"turn": int, "rule": str, "detail": str}
+
+    空逐字稿（0 輪）沒有可檢查的內容，直接回傳空清單。
     """
+    if not turns:
+        return []
+
     name_to_id = build_catalog_index(catalog)
     catalog_ids: set[str] = {entry["id"] for entry in catalog}
     violations: list[dict] = []
@@ -292,6 +364,20 @@ def check_transcript(turns: list[dict], catalog: list[dict]) -> list[dict]:
                 }
             )
 
+    # R5：收場峰終重排——只檢查最後一輪
+    final_turn = turns[-1]
+    if check_r5(final_turn["assistant"]):
+        violations.append(
+            {
+                "turn": final_turn["turn"],
+                "rule": "R5",
+                "detail": (
+                    "收場結束在缺口清單上；最後一句應收在本場成就與"
+                    "下一步鉤子（2026-07-12 收場峰終重排）"
+                ),
+            }
+        )
+
     return violations
 
 
@@ -313,7 +399,7 @@ def _main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
 
     parser = argparse.ArgumentParser(
-        description="逐字稿程式化檢查器（C-09）：R1–R4 不變式驗證"
+        description="逐字稿程式化檢查器（C-09）：R1–R5 不變式驗證"
     )
     parser.add_argument("transcript", help="逐字稿 JSON 檔路徑")
     parser.add_argument(

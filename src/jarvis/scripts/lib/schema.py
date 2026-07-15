@@ -6,7 +6,10 @@ StageGuide、手勢清單都先驗證再使用（spec/08 §8.8 三道關卡之�
 
 CLI 用法：
     python src/jarvis/scripts/lib/schema.py --check <file.json> --schema <name>
-    通過 exit 0；不合法 exit 2（stderr 含 SchemaValidationError 與欄位路徑）。
+    通過 exit 0；不合法 exit 2。stderr 走兩行制信封（決策 2026-07-12
+    error-plain-language-layer）：第一行白話句（含欄位路徑，可轉述給使用者），
+    第二行「原文：…」（含 SchemaValidationError 英文細節，留在終端當日誌）。
+    validate() 本體 raise 的訊息與各呼叫端行為不變，只翻 CLI 出口。
 """
 from __future__ import annotations
 
@@ -110,7 +113,17 @@ def validate(obj: Any, schema_name: str) -> Any:
     return copy.deepcopy(obj)
 
 
+def _fail(plain: str, raw: str) -> int:
+    """CLI 失敗出口：stderr 印兩行制信封（第一行白話、第二行原文），回 exit 2。"""
+    from lib.error_copy import envelope  # CLI 專用，不讓 validate() 呼叫端多揹依賴
+
+    print(envelope(plain, raw), file=sys.stderr)
+    return 2
+
+
 def _main(argv: list[str] | None = None) -> int:
+    from lib.error_copy import translate_json_decode_error, translate_validation_error
+
     for stream in (sys.stdout, sys.stderr):  # Windows 主控台預設 cp950，中文訊息需強制 UTF-8
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
@@ -120,15 +133,35 @@ def _main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        obj = json.loads(Path(args.check).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"SchemaValidationError: 讀取 {args.check} 失敗: {exc}", file=sys.stderr)
-        return 2
+        text = Path(args.check).read_text(encoding="utf-8")
+    except OSError as exc:
+        plain = f"讀不到檔案 {args.check}（可能不存在、被鎖住或沒有權限）。"
+        return _fail(plain, str(exc))
     try:
-        validate(obj, args.schema)
-    except SchemaValidationError as exc:
-        print(f"SchemaValidationError: {exc}", file=sys.stderr)
-        return 2
+        obj = json.loads(text)
+    except json.JSONDecodeError as exc:
+        plain = f"{args.check} 的內容不是合法的 JSON，{translate_json_decode_error(exc)}。"
+        return _fail(plain, str(exc))
+
+    # 與 validate() 同一套驗證器與排序，只是在 CLI 出口拿到逐條錯誤物件，
+    # 才能鎖分類鍵翻白話；validate() 本體與其訊息一字不動。
+    try:
+        errors = sorted(
+            _validator(args.schema).iter_errors(obj),
+            key=lambda e: (len(list(e.absolute_path)), str(list(e.absolute_path))),
+        )
+    except SchemaValidationError as exc:  # schema 檔本身載入失敗
+        # 例外訊息夾著英文原文，不能直接當白話；改用已知的檔案路徑組白話句，
+        # 原始訊息整段降到「原文：」行（與其他失敗出口同一套信封）。
+        schema_file = _SCHEMA_DIR / f"{args.schema}.schema.json"
+        plain = f"讀不到 schema 定義檔 {schema_file}（可能不存在、被鎖住或內容不是合法 JSON）。"
+        return _fail(plain, f"SchemaValidationError: {exc}")
+    if errors:
+        plain = translate_validation_error(errors[0])
+        if len(errors) > 1:
+            plain += f"（共 {len(errors)} 個問題，其餘見原文）"
+        raw = f"SchemaValidationError: {_format_errors(args.schema, errors)}"
+        return _fail(plain, raw)
     print(f"OK: {args.check} 符合 {args.schema} schema")
     return 0
 

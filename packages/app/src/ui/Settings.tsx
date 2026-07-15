@@ -7,7 +7,13 @@ import type { JarvisPlatform, PlatformCaps } from "../platform/types";
 import { shouldShowTypingHint, VOICE_UNAVAILABLE_HINT } from "./platformCopy";
 import { SettingsKeyPanel } from "./SettingsKeyPanel";
 import { SettingsPreferences } from "./SettingsPreferences";
-import { SETTINGS_COPY, type PreferencesStore, type SettingsKeyVault } from "./settingsTypes";
+import { TOKENS } from "./theme";
+import {
+  SETTINGS_COPY,
+  type Preferences,
+  type PreferencesStore,
+  type SettingsKeyVault,
+} from "./settingsTypes";
 
 export interface SettingsProps {
   /** 金鑰保管的窄口（沒有 getKey，碰不到明文）。 */
@@ -22,9 +28,25 @@ export interface SettingsProps {
   caps?: PlatformCaps;
   /** 「返回」鍵（可選；app 組裝層接畫面切換）。 */
   onBack?: () => void;
+  /** 驗鑰通過且存好時通知（轉交金鑰面板；缺金鑰引路的自動續送靠它）。 */
+  onKeyValidated?: () => void;
+  /**
+   * 偏好一改就通知（轉交偏好面板）：殼據此即時套用外觀與慣用手，
+   * 不必等關掉設定頁（決策 2026-07-12 revoke-theme-exemption）。
+   */
+  onPrefsChange?: (prefs: Preferences) => void;
 }
 
-export function Settings({ vault, store, insecureKeyStorage, platform, caps, onBack }: SettingsProps): JSX.Element {
+export function Settings({
+  vault,
+  store,
+  insecureKeyStorage,
+  platform,
+  caps,
+  onBack,
+  onKeyValidated,
+  onPrefsChange,
+}: SettingsProps): JSX.Element {
   const typingHint =
     platform !== undefined && caps !== undefined && shouldShowTypingHint(platform, caps);
   return (
@@ -39,10 +61,15 @@ export function Settings({ vault, store, insecureKeyStorage, platform, caps, onB
       </header>
 
       <div style={styles.body}>
-        <SettingsKeyPanel vault={vault} insecureKeyStorage={insecureKeyStorage} platform={platform} />
+        <SettingsKeyPanel
+          vault={vault}
+          insecureKeyStorage={insecureKeyStorage}
+          platform={platform}
+          onKeyValidated={onKeyValidated}
+        />
         <hr style={styles.divider} />
         {typingHint && <p style={styles.typingHint}>{VOICE_UNAVAILABLE_HINT}</p>}
-        <SettingsPreferences store={store} />
+        <SettingsPreferences store={store} onPrefsChange={onPrefsChange} />
       </div>
     </div>
   );
@@ -54,18 +81,18 @@ const styles: Record<string, CSSProperties> = {
     flexDirection: "column",
     height: "100%",
     fontFamily: "system-ui, sans-serif",
-    color: "#1a1a1a",
+    color: TOKENS.text,
   },
   header: {
     display: "flex",
     alignItems: "center",
     gap: 8,
     padding: "12px 16px",
-    borderBottom: "1px solid #e5e5e5",
+    borderBottom: `1px solid ${TOKENS.border}`,
   },
-  back: { border: "none", background: "transparent", fontSize: 20, cursor: "pointer" },
+  back: { border: "none", background: "transparent", color: TOKENS.text, fontSize: 20, cursor: "pointer" },
   title: { margin: 0, fontSize: 20, fontWeight: 600 },
   body: { flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 20, padding: 16 },
-  typingHint: { margin: 0, fontSize: 13, color: "#555", lineHeight: 1.5 },
-  divider: { width: "100%", border: "none", borderTop: "1px solid #eee", margin: 0 },
+  typingHint: { margin: 0, fontSize: 13, color: TOKENS.textSecondary, lineHeight: 1.5 },
+  divider: { width: "100%", border: "none", borderTop: `1px solid ${TOKENS.border}`, margin: 0 },
 };

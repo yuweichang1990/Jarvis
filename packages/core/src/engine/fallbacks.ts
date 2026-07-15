@@ -40,3 +40,39 @@ export function draftInterruptedReply(baseReply: string): string {
 export function dossierFailureNote(baseReply: string): string {
   return `${baseReply}\n\n（提醒：這步沒記成——卷宗這輪沒有落盤，剛談的結論我下一輪會再記一次。）`;
 }
+
+/**
+ * 分批上畫被人動筆打斷（docs/decisions/2026-07-12-sceneport-async-batch-draw.md）：
+ * 如實回報畫到第幾段；已畫的每一拍都是合法場景，照樣入卷，續畫由人開口。
+ * 批次數字先驗形（審查 G1-3）：兩個都要是整數、drawn ≥ 1 且 drawn ≤ total——
+ * 垃圾數字寧可整段不報數（句形照樣通順），也不對使用者報一個假數。
+ */
+export function drawInterruptedByHumanReply(
+  baseReply: string,
+  drawn: number,
+  total: number,
+): string {
+  const numbersValid =
+    Number.isInteger(drawn) && Number.isInteger(total) && drawn >= 1 && drawn <= total;
+  const progress = numbersValid ? `畫到第 ${drawn} 段（共 ${total} 段）` : "畫到一半";
+  return (
+    `${baseReply}\n\n你動筆了，我先停手——這張圖${progress}，` +
+    "畫上的都算數；想讓我接著畫就說一聲。"
+  );
+}
+
+/**
+ * 0 批中斷（審查 G1-3 拍板）：讓路發生在第一批上畫之前，畫布上根本沒有這張圖——
+ * 引擎不記 DiagramEntry、整批不落盤，對話誠實說還沒畫上，不帶任何交付句。
+ */
+export function drawInterruptedBeforeStartReply(baseReply: string): string {
+  return `${baseReply}\n\n你動筆了，我先停手——這張圖一段都還沒畫上；想讓我畫就說一聲。`;
+}
+
+/**
+ * F3b「就畫」但路由查無命中（NoRouteError）：使用者明確要圖，不能無聲跳過——
+ * 誠實說訊號還選不出圖（一般輪查無命中沿用既有行為：記 no_route、回覆不加話）。
+ */
+export function noRouteForcedReply(baseReply: string): string {
+  return `${baseReply}\n\n現在的訊號還選不出圖——再多聊一兩句，訊號一到位我就直接畫。`;
+}

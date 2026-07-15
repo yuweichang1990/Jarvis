@@ -10,6 +10,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { prefersReducedMotion, TOKENS } from "../ui/theme";
 import { isSwipeCancel } from "./swipeCancel";
 import { AUTO_SEND_BUFFER_MS, VOICE_COPY, VoiceUnavailableError } from "./types";
 import type { VoiceClock, VoiceInputApi, VoiceInputButtonHandle } from "./types";
@@ -40,7 +41,9 @@ const realClock: VoiceClock = {
   clearTimer: (id) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>),
 };
 
-const buttonStyle = (listening: boolean): CSSProperties => ({
+// 聆聽色收斂到唯一強調色 token（原 #2563eb 併入 #2d6cdf，決策 2026-07-12
+// revoke-theme-exemption 第 5 條）；減少動態偏好開啟時不放大、不過場。
+const buttonStyle = (listening: boolean, reduceMotion: boolean): CSSProperties => ({
   width: 56,
   height: 56,
   borderRadius: "50%",
@@ -48,10 +51,10 @@ const buttonStyle = (listening: boolean): CSSProperties => ({
   fontSize: 22,
   cursor: "pointer",
   touchAction: "none",
-  background: listening ? "#2563eb" : "#e5e7eb",
-  color: listening ? "#fff" : "#1a1a1a",
-  transform: listening ? "scale(1.15)" : "scale(1)",
-  transition: "transform 120ms ease",
+  background: listening ? TOKENS.accent : TOKENS.surfaceStrong,
+  color: listening ? TOKENS.onAccent : TOKENS.text,
+  transform: listening && !reduceMotion ? "scale(1.15)" : "scale(1)",
+  transition: reduceMotion ? "none" : "transform 120ms ease",
 });
 
 export const VoiceInputButton = forwardRef<VoiceInputButtonHandle, VoiceInputButtonProps>(
@@ -197,7 +200,7 @@ export const VoiceInputButton = forwardRef<VoiceInputButtonHandle, VoiceInputBut
         aria-label={VOICE_COPY.holdToTalk}
         aria-pressed={listening}
         data-listening={listening ? "true" : "false"}
-        style={buttonStyle(listening)}
+        style={buttonStyle(listening, prefersReducedMotion())}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

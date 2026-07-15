@@ -1,0 +1,187 @@
+/*
+ * 三層設計 token（決策 2026-07-12 revoke-theme-exemption 第 3 條）。
+ *
+ * 白話：這是全 app 的「調色盤說明書」，分三層——
+ *   第一層「原始值」：一格一格的實際顏色與間距刻度，不隨主題變。
+ *   第二層「語意值」：顏色的「用途名」（表面、文字、邊線、強調色…），淺色主題在
+ *     :root 定義，深色主題只覆寫這一層（[data-theme="dark"]），原始值不動。
+ *   第三層「元件值」：元件程式碼透過 theme.ts 的 TOKENS 常數取用（'var(--color-…)'），
+ *     不直接寫死色碼。
+ *
+ * 主題切換：AppShell 依外觀偏好（resolveTheme 純函式）在 <html> 上蓋 data-theme 印章，
+ * 這裡的深色覆寫塊據此生效。命名刻意用 data-theme／--color-*，避開 Mermaid 圖表主題
+ * （spec/08 AnchoredGesture 的 theme 屬性）——那是另一個概念，互不相干。
+ *
+ * 開頁瞬間（React 還沒掛載、印章還沒蓋上）：最下方的 @media 系統跟隨塊接手——
+ * 系統偏深就先給深色，避免深色使用者看到一閃白光；印章一蓋上（不論淺深），
+ * :not([data-theme]) 守門條件失效，一切以印章為準。
+ *
+ * 契約（tokens.contract.test.ts 鎖住）：淺色與深色兩塊的語意鍵集合必須完全對稱；
+ * @media 系統跟隨塊必須與深色塊逐鍵逐值相同。
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ── 第一層：原始值（primitives，不隨主題變）── */
+  --blue-600: #2d6cdf; /* 品牌藍收斂唯一強調色（原 #2563eb 與 #2d6cdf 併此格） */
+  --blue-300: #8ab1f2;
+  --red-700: #b3261e;
+  --red-300: #f2938c;
+  --green-700: #0f5132;
+  --green-600: #3d8a4e;
+  --green-500: #55b374;
+  --green-300: #7fd8a8;
+  --yellow-600: #c7930a;
+  --yellow-500: #d9a91f;
+  --amber-800: #8a6d00;
+  --amber-300: #e0c36a;
+  --gray-900: #1a1a1a;
+  --gray-600: #555555;
+  --gray-450: #888888;
+  --gray-300: #d0d0d0;
+  --gray-200: #e5e5e5;
+  --gray-100: #f1f1f3;
+  --white: #ffffff;
+  --slate-900: #17181c;
+  --slate-800: #22242a;
+  --slate-700: #2e3138;
+  --slate-600: #3a3e47;
+  --slate-500: #4a4f5a;
+  --slate-300: #b3b7bf;
+  --slate-100: #e8eaed;
+
+  /* 間距刻度（元件層可逐步採用；不影響顏色契約） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* ── 第二層：語意值（淺色主題）── */
+  --color-surface: var(--white);
+  --color-surface-muted: var(--gray-100);
+  --color-surface-strong: #e0e0e0;
+  --color-text: var(--gray-900);
+  --color-text-secondary: var(--gray-600);
+  --color-text-muted: var(--gray-450);
+  --color-border: var(--gray-200);
+  --color-border-strong: var(--gray-300);
+  --color-accent: var(--blue-600);
+  --color-accent-text: var(--blue-600);
+  --color-on-accent: var(--white);
+  --color-danger: var(--red-700);
+  --color-danger-text: var(--red-700);
+  --color-on-danger: var(--white);
+  --color-danger-surface: #fdeceb;
+  --color-warning: var(--yellow-600);
+  --color-warning-text: var(--amber-800);
+  --color-warning-surface: #fff6d8;
+  --color-success: var(--green-600);
+  --color-success-text: var(--green-700);
+  --color-success-surface: #d1f4e0;
+  --color-banner-warn-surface: #5b3a00;
+  --color-banner-warn-text: #fff3d6;
+  --color-banner-ok-surface: var(--green-700);
+  --color-banner-ok-text: #d1f4e0;
+  --color-chip-surface: rgba(30, 30, 30, 0.08);
+  --color-overlay-surface: rgba(30, 30, 30, 0.86);
+  --color-overlay-text: var(--white);
+  --color-overlay-button: rgba(255, 255, 255, 0.18);
+  --color-scrim: rgba(0, 0, 0, 0.28);
+  --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.15);
+  --shadow-sheet: 0 8px 32px rgba(0, 0, 0, 0.24);
+}
+
+/* ── 深色主題：只覆寫語意層（AppShell 在 <html> 蓋 data-theme="dark" 時生效）── */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-surface: var(--slate-900);
+  --color-surface-muted: var(--slate-800);
+  --color-surface-strong: var(--slate-600);
+  --color-text: var(--slate-100);
+  --color-text-secondary: var(--slate-300);
+  --color-text-muted: #8a8f98;
+  --color-border: var(--slate-700);
+  --color-border-strong: var(--slate-500);
+  --color-accent: var(--blue-600);
+  --color-accent-text: var(--blue-300);
+  --color-on-accent: var(--white);
+  --color-danger: var(--red-700);
+  --color-danger-text: var(--red-300);
+  --color-on-danger: var(--white);
+  --color-danger-surface: #43211e;
+  --color-warning: var(--yellow-500);
+  --color-warning-text: var(--amber-300);
+  --color-warning-surface: #423a1a;
+  --color-success: var(--green-500);
+  --color-success-text: var(--green-300);
+  --color-success-surface: #14352a;
+  --color-banner-warn-surface: #4a3000;
+  --color-banner-warn-text: #ffe9b8;
+  --color-banner-ok-surface: #0d4229;
+  --color-banner-ok-text: #c2efd6;
+  --color-chip-surface: rgba(255, 255, 255, 0.12);
+  --color-overlay-surface: rgba(20, 20, 24, 0.88);
+  --color-overlay-text: var(--slate-100);
+  --color-overlay-button: rgba(255, 255, 255, 0.2);
+  --color-scrim: rgba(0, 0, 0, 0.5);
+  --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+/*
+ * ── 系統跟隨塊：印章蓋上前的深色保底 ──
+ * 只在 <html> 還沒有 data-theme 印章時生效（:not([data-theme]) 守門）——
+ * React 掛載前的第一幀就照系統喜好給深色，掛載後 AppShell 蓋上印章即交還主導權，
+ * 明確選淺色的使用者不會被這裡蓋回深色。
+ * 內容必須與上面的深色塊逐鍵逐值相同（CSS 沒辦法讓兩個選擇器共用同一塊宣告，
+ * 這份複本由 tokens.contract.test.ts 鎖住，改深色塊漏改這裡會直接紅測試）。
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --color-surface: var(--slate-900);
+    --color-surface-muted: var(--slate-800);
+    --color-surface-strong: var(--slate-600);
+    --color-text: var(--slate-100);
+    --color-text-secondary: var(--slate-300);
+    --color-text-muted: #8a8f98;
+    --color-border: var(--slate-700);
+    --color-border-strong: var(--slate-500);
+    --color-accent: var(--blue-600);
+    --color-accent-text: var(--blue-300);
+    --color-on-accent: var(--white);
+    --color-danger: var(--red-700);
+    --color-danger-text: var(--red-300);
+    --color-on-danger: var(--white);
+    --color-danger-surface: #43211e;
+    --color-warning: var(--yellow-500);
+    --color-warning-text: var(--amber-300);
+    --color-warning-surface: #423a1a;
+    --color-success: var(--green-500);
+    --color-success-text: var(--green-300);
+    --color-success-surface: #14352a;
+    --color-banner-warn-surface: #4a3000;
+    --color-banner-warn-text: #ffe9b8;
+    --color-banner-ok-surface: #0d4229;
+    --color-banner-ok-text: #c2efd6;
+    --color-chip-surface: rgba(255, 255, 255, 0.12);
+    --color-overlay-surface: rgba(20, 20, 24, 0.88);
+    --color-overlay-text: var(--slate-100);
+    --color-overlay-button: rgba(255, 255, 255, 0.2);
+    --color-scrim: rgba(0, 0, 0, 0.5);
+    --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.5);
+    --shadow-sheet: 0 8px 32px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* 頁面底色跟著語意層走（元件之外的縫隙也要換色，深色下才不會白邊）。 */
+html,
+body {
+  background: var(--color-surface);
+  color: var(--color-text);
+}

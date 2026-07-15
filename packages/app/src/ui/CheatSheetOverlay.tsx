@@ -3,6 +3,7 @@
 // 白話：畫布右上角那顆「？」點下去，浮出一張小抄，講「筆和手指各管什麼」與幾個基本操作，
 // 按 Esc 或點旁邊空白處就收起。內容用白話寫，不宣告任何「模式」，只講怎麼動手。
 import { useEffect, useRef } from "react";
+import { TOKENS } from "./theme";
 
 /** 小抄內容：pen-only 分工＋畫布基本操作。純資料，方便單獨檢視與日後調文案。 */
 const PEN_FINGER_ROLES: string[] = [
@@ -93,7 +94,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    background: "rgba(0, 0, 0, 0.28)",
+    background: TOKENS.scrim,
     zIndex: 20,
   },
   sheet: {
@@ -101,12 +102,12 @@ const styles: Record<string, React.CSSProperties> = {
     width: "min(90%, 420px)",
     maxHeight: "80%",
     overflowY: "auto",
-    background: "#ffffff",
+    background: TOKENS.surface,
     borderRadius: 12,
-    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.24)",
+    boxShadow: TOKENS.shadowSheet,
     padding: "16px 20px",
     fontFamily: "system-ui, sans-serif",
-    color: "#1a1a1a",
+    color: TOKENS.text,
     outline: "none", // 焦點是程式移入的容器，不顯示鍵盤導覽外框
   },
   header: { display: "flex", alignItems: "center", justifyContent: "space-between" },
@@ -117,11 +118,11 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 22,
     lineHeight: 1,
     cursor: "pointer",
-    color: "#666",
+    color: TOKENS.textSecondary,
   },
   section: { marginTop: 12 },
-  sectionTitle: { margin: "0 0 6px", fontSize: 14, color: "#333" },
+  sectionTitle: { margin: "0 0 6px", fontSize: 14, color: TOKENS.text },
   list: { margin: 0, paddingLeft: 18 },
-  item: { fontSize: 14, lineHeight: 1.6, color: "#333" },
-  footer: { marginTop: 14, marginBottom: 0, fontSize: 13, color: "#666" },
+  item: { fontSize: 14, lineHeight: 1.6, color: TOKENS.text },
+  footer: { marginTop: 14, marginBottom: 0, fontSize: 13, color: TOKENS.textSecondary },
 };

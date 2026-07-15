@@ -63,6 +63,32 @@ describe("tagImportedSkeletons", () => {
     expect(keys[1]).toBe("er/同名#2");
   });
 
+  it("加序號製造的鍵與真實標籤相撞時繼續遞增，絕不發出重複鍵", () => {
+    // 對抗案例：標籤 A、A、A#2——舊實作會把第二個 A 去重成 A#2，與真實標籤 A#2 相撞。
+    const dup = [
+      { id: "A1", type: "rectangle", x: 0, y: 0, width: 10, height: 10, label: { text: "A" } },
+      { id: "A2", type: "rectangle", x: 0, y: 20, width: 10, height: 10, label: { text: "A" } },
+      { id: "A3", type: "rectangle", x: 0, y: 40, width: 10, height: 10, label: { text: "A#2" } },
+    ];
+    const tagged = tagImportedSkeletons(dup, "er");
+    const keys = tagged.map(
+      (el) => (el.customData as { jarvis: { semanticKey: string } }).jarvis.semanticKey,
+    );
+    expect(new Set(keys).size).toBe(3);
+    // 順序顛倒（A#2 先出現）也不得撞鍵，且同輸入永遠同輸出（決定性）。
+    const reversed = [dup[2], dup[0], dup[1]];
+    const taggedR = tagImportedSkeletons(reversed, "er");
+    const keysR = taggedR.map(
+      (el) => (el.customData as { jarvis: { semanticKey: string } }).jarvis.semanticKey,
+    );
+    expect(new Set(keysR).size).toBe(3);
+    expect(keysR).toEqual(
+      tagImportedSkeletons(reversed, "er").map(
+        (el) => (el.customData as { jarvis: { semanticKey: string } }).jarvis.semanticKey,
+      ),
+    );
+  });
+
   it("無文字也非箭頭的元素以型別加流水號為鍵（決定性）", () => {
     const bare = [{ id: "X", type: "ellipse", x: 0, y: 0, width: 10, height: 10 }];
     const t1 = tagImportedSkeletons(bare, "state");

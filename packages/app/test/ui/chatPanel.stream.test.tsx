@@ -114,6 +114,28 @@ describe("ChatPanel 串流逐字顯示與狀態", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
+  it("error 事件在已吐部分內容之後才到：保留已上畫文字、附「沒接完」註記，不整段換成錯誤句", async () => {
+    // 真接線下串流中斷走的就是這條路：翻譯咽喉（turnDriver）把引擎失敗轉成
+    // error「事件」而非 throw——已串流的字必須保留（03-interfaces §7）。
+    render(
+      <ChatPanel
+        runTurn={scriptedRunner([
+          { kind: "reply_delta", replyDelta: "我畫到一半，能力那塊" },
+          { kind: "error", errorMessage: "這句沒送成：網路沒接上。" },
+        ])}
+      />,
+    );
+    typeAndSend("繼續");
+    await waitFor(() =>
+      expect(screen.getByTestId("chat-messages").textContent ?? "").toContain("我畫到一半"),
+    );
+    const text = screen.getByTestId("chat-messages").textContent ?? "";
+    expect(text).toContain(CHAT_COPY.streamBroken); // 標「沒接完」
+    expect(text).not.toContain("網路沒接上"); // 已收文字沒有被錯誤句整段蓋掉
+    expect(text).not.toContain(CHAT_COPY.turnError);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
   it("M3：error 事件的訊息也過本地遮罩——上游漏遮罩時金鑰主體不外洩", async () => {
     const leaked = "sk" + "-ant-" + "SECRETKEY001122"; // 動態組字，避開 arch 規則 c
     render(

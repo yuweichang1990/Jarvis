@@ -16,19 +16,23 @@ export interface StubMountProbe {
   StubMount: CanvasMountComponent;
   /** 依渲染順序記下每次收到的 penModeEnabled。 */
   penModeSeen: (boolean | undefined)[];
+  /** 依渲染順序記下每次收到的 uiTheme（佈景主題轉交斷言用）。 */
+  uiThemeSeen: (string | undefined)[];
 }
 
 /** 建一個假掛載件：渲染一個占位 div，掛載後立即把假 API 交回宿主。 */
 export function makeStubMount(): StubMountProbe {
   const penModeSeen: (boolean | undefined)[] = [];
-  const StubMount: CanvasMountComponent = ({ penModeEnabled, onExcalidrawAPI, children }) => {
+  const uiThemeSeen: (string | undefined)[] = [];
+  const StubMount: CanvasMountComponent = ({ penModeEnabled, uiTheme, onExcalidrawAPI, children }) => {
     penModeSeen.push(penModeEnabled);
+    uiThemeSeen.push(uiTheme);
     useEffect(() => {
       onExcalidrawAPI?.(fakeExcalidrawApi as unknown as Parameters<NonNullable<typeof onExcalidrawAPI>>[0]);
     }, [onExcalidrawAPI]);
     return <div data-testid="stub-canvas">{children}</div>;
   };
-  return { StubMount, penModeSeen };
+  return { StubMount, penModeSeen, uiThemeSeen };
 }
 
 /**

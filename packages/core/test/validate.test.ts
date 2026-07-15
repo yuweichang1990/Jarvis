@@ -99,6 +99,53 @@ describe("validate - session", () => {
 });
 
 // ---------------------------------------------------------------------------
+// session.turnSignals（D7 追加，選填）：逐輪感知訊號的累積軌跡，
+// 供 golden set 重放做逐輪基準；舊 session 檔沒有此欄位必須照樣通過。
+// ---------------------------------------------------------------------------
+
+function turnSignal(turn = 1): Record<string, unknown> {
+  return {
+    turn,
+    phase: "intent_open",
+    axisMaturity: { problemAndAudience: 0.2, userFlow: 0.1, businessValue: 0.1 },
+  };
+}
+
+describe("validate - session.turnSignals（D7 逐輪訊號，選填、向後相容）", () => {
+  it("正例：帶 turnSignals（含選填 intentCategory）通過", () => {
+    const obj = loadFixture("session-valid.json") as any;
+    obj.turnSignals = [turnSignal(1), { ...turnSignal(2), intentCategory: "who_or_pain" }];
+    expect(() => validate(obj, "session")).not.toThrow();
+  });
+
+  it("向後相容：舊 session 檔（無 turnSignals）照樣通過", () => {
+    const obj = loadFixture("session-valid.json") as any;
+    expect(obj.turnSignals).toBeUndefined();
+    expect(() => validate(obj, "session")).not.toThrow();
+  });
+
+  it("反例：輪次序號從 1 起算，0 → 拒絕", () => {
+    const obj = loadFixture("session-valid.json") as any;
+    obj.turnSignals = [turnSignal(0)];
+    expect(() => validate(obj, "session")).toThrow(/turnSignals/);
+  });
+
+  it("反例：訊號裡三軸缺一軸 → 拒絕", () => {
+    const obj = loadFixture("session-valid.json") as any;
+    const signal = turnSignal() as any;
+    delete signal.axisMaturity.businessValue;
+    obj.turnSignals = [signal];
+    expect(() => validate(obj, "session")).toThrow(SchemaValidationError);
+  });
+
+  it("反例：訊號內出現未知欄位 → 拒絕（additionalProperties: false）", () => {
+    const obj = loadFixture("session-valid.json") as any;
+    obj.turnSignals = [{ ...turnSignal(), surprise: true }];
+    expect(() => validate(obj, "session")).toThrow(SchemaValidationError);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // card（standalone schema）：if/then 正反例，FR-26 授權來源
 // ---------------------------------------------------------------------------
 
@@ -301,7 +348,73 @@ describe("validate - skeleton-draft", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 驗證器本身：六份 schema 名都可查驗 + 未知名稱 fail-closed
+// registry（F4 第七份 schema；元件戶口名簿 .design/registry.json）
+// ---------------------------------------------------------------------------
+
+function registryEntry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    entityKey: "使用者",
+    displayName: "使用者",
+    signature: { color: "#2d6cdf", shape: "rounded-rect" },
+    ...overrides,
+  };
+}
+
+function registryDoc(entries: Record<string, unknown>[] = [registryEntry()]): Record<string, unknown> {
+  return { version: 1, entities: entries };
+}
+
+describe("validate - registry（跨圖身分名冊）", () => {
+  it("正例：合法名簿（含選填 role）通過", () => {
+    expect(() =>
+      validate(registryDoc([registryEntry({ role: "data", signature: { color: "#b3261e", shape: "cylinder" } })]), "registry"),
+    ).not.toThrow();
+  });
+
+  it("正例：空名冊通過（尚無任何身分）", () => {
+    expect(() => validate(registryDoc([]), "registry")).not.toThrow();
+  });
+
+  it("反例：version 不是 1 → 拒絕", () => {
+    expect(() => validate(registryDoc(), "registry")).not.toThrow();
+    const bad = { ...registryDoc(), version: 2 };
+    expect(() => validate(bad, "registry")).toThrow(/version/);
+  });
+
+  it("反例：條目缺 signature → 拒絕", () => {
+    const entry = registryEntry();
+    delete entry["signature"];
+    expect(() => validate(registryDoc([entry]), "registry")).toThrow(/signature/);
+  });
+
+  it("反例：色票非六位十六進位 → 拒絕（pattern）", () => {
+    const entry = registryEntry({ signature: { color: "red", shape: "rounded-rect" } });
+    expect(() => validate(registryDoc([entry]), "registry")).toThrow(/color/);
+  });
+
+  it("反例：shape 非合法列舉 → 拒絕", () => {
+    const entry = registryEntry({ signature: { color: "#2d6cdf", shape: "hexagon" } });
+    expect(() => validate(registryDoc([entry]), "registry")).toThrow(/shape/);
+  });
+
+  it("反例：role 非合法列舉 → 拒絕", () => {
+    const entry = registryEntry({ role: "widget" });
+    expect(() => validate(registryDoc([entry]), "registry")).toThrow(/role/);
+  });
+
+  it("反例：條目有未知欄位 → 拒絕（additionalProperties: false）", () => {
+    const entry = registryEntry({ surprise: true });
+    expect(() => validate(registryDoc([entry]), "registry")).toThrow(SchemaValidationError);
+  });
+
+  it("反例：頂層有未知欄位 → 拒絕", () => {
+    const bad = { ...registryDoc(), surprise: true };
+    expect(() => validate(bad, "registry")).toThrow(SchemaValidationError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 驗證器本身：七份 schema 名都可查驗 + 未知名稱 fail-closed
 // ---------------------------------------------------------------------------
 
 describe("validate - schema 名查驗", () => {
@@ -312,6 +425,7 @@ describe("validate - schema 名查驗", () => {
     "stage-guide": stageGuide(),
     "scene-digest": sceneDigest(),
     "skeleton-draft": { format: "mermaid", source: "flowchart TD; A-->B", title: "測試圖" },
+    registry: registryDoc(),
   };
 
   it.each(Object.keys(validFixtureBySchema) as SchemaName[])(
@@ -337,6 +451,7 @@ describe("validate - schema 名查驗", () => {
       "stage-guide",
       "scene-digest",
       "skeleton-draft",
+      "registry",
     ]) {
       expect(message).toContain(name);
     }

@@ -63,6 +63,56 @@ export type SkeletonDraft =
 export type ApplyMode = "draft" | "replace" | "update";
 
 /**
+ * 上畫結果（core ScenePort DrawOutcome 的結構鏡像；本層不 import 引擎型別，
+ * 兩者以結構相容對接）：completed＝整張畫完；interrupted＝人動筆讓路，帶進度。
+ */
+export type ApplyOutcome =
+  | { status: "completed" }
+  | { status: "interrupted"; drawnBatches: number; totalBatches: number };
+
+/** 場景座標的一個點（畫布世界座標，跟著捲動與縮放走）。 */
+export interface ScenePoint {
+  x: number;
+  y: number;
+}
+
+/** 畫面座標的一個點（overlay div 用的像素座標）。 */
+export interface ViewportPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * 幽靈游標的手勢（F2b，場景座標）：point＝游標移到一個定點（節點單位）；
+ * segment＝連線時從起點滑到終點（箭頭單位）。point 的 from 與 to 相同。
+ */
+export interface CursorGesture {
+  kind: "point" | "segment";
+  from: ScenePoint;
+  to: ScenePoint;
+}
+
+/** 呈現者看到的一拍：顯示標籤與（可選的）游標手勢；內容對節奏器不透明。 */
+export interface ApplyBatchDescriptor {
+  label?: string;
+  cursor?: CursorGesture;
+}
+
+/** 分批上畫工作：批內容對呈現層不透明；paintBatch(_, index) 把該拍的完整場景整包上畫。 */
+export interface ApplyBatchJob {
+  batches: readonly ApplyBatchDescriptor[];
+  paintBatch: (batch: ApplyBatchDescriptor, index: number) => void;
+}
+
+/**
+ * 節奏呈現者：由組裝層注入（AppShell 接 CanvasHost 節奏器）。負責決定每批何時上畫，
+ * 畫完回 completed、被人中斷回 interrupted（帶進度）；某批上畫拋錯應 reject——
+ * facade 會先把場景還原到動筆前再往外丟（審查 G1-1），讓引擎走「這張圖這步沒畫成」
+ * 保底鏈時，畫布上不留半張孤兒圖。
+ */
+export type ApplyPresenter = (job: ApplyBatchJob) => Promise<ApplyOutcome>;
+
+/**
  * 本層讀寫會碰到的 Excalidraw 元素欄位最小集合。真實元素欄位更多，一律原樣
  * 保留通過（index signature）；四個上游 API 的實際形狀由合約測試鎖住。
  */

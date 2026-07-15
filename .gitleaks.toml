@@ -1,0 +1,39 @@
+# 秘密掃描設定（gitleaks）。
+# 白話：這個檔告訴 gitleaks「什麼樣的字串算是外洩的金鑰」以及「哪些已知的假金鑰不用報警」。
+# 沿用官方預設規則集，另外加一條專抓 Anthropic 金鑰（sk-ant- 開頭）的自訂規則。
+
+[extend]
+useDefault = true
+
+# ── 這份是 CI（git 掃描）用的主設定，刻意「不含」任何路徑白名單 ──────
+# 白話：就算有人用 git add -f 把建置產物（dist 之類）強制 commit 進版本庫，
+# CI 也照掃不誤，沒有可以躲的目錄。
+# 本機掃工作樹（dir 模式）需要放行的建置產物目錄，放在
+# tools/secret-scan/gitleaks-worktree.toml——它繼承這份設定再加路徑放行，
+# 只給 npm run scan:secrets 用。
+
+# ── 自訂規則：Anthropic API 金鑰 ─────────────────────────────────
+# 白話：只要看到「sk-ant-」後面接一長串金鑰樣式的字元，就當成疑似真金鑰報警。
+[[rules]]
+id = "jarvis-anthropic-api-key"
+description = "Anthropic API 金鑰（sk-ant- 開頭）"
+regex = '''sk-ant-[A-Za-z0-9_\-]{10,}'''
+keywords = ["sk-ant-"]
+
+# 規則層白名單：repo 裡既知的「故意寫死的假金鑰」，逐條附理由。
+# 原則：只放行寫死在測試裡、明顯標示為假的固定樣式；新的 sk-ant- 長字串一律照常報警。
+[[rules.allowlists]]
+description = "packages/core/test/validate.test.ts 的假金鑰——測試在驗證『錯誤訊息不得回顯秘密』，字串本身標明 fake-secret"
+regexes = ['''sk-ant-fake-secret-should-not-leak-into-error-message''']
+
+[[rules.allowlists]]
+description = "tools/arch-guardrails/rules.test.ts 的違規樣本——架構紀律測試故意放假金鑰字面值，驗證守門規則抓得到；樣式為 sk-ant-fake 加一串 0"
+regexes = ['''sk-ant-fake0{10,}''']
+
+[[rules.allowlists]]
+description = "tools/arch-guardrails/rules.test.ts 的註解示範樣式——說明『長得像金鑰的註解』不該誤報，內容是一串 x"
+regexes = ['''sk-ant-x{10,}''']
+
+[[rules.allowlists]]
+description = "tools/arch-guardrails/rules.test.ts 的 key-vault 內合法樣本——字串自述 not-a-real-secret，用來驗證規則範圍邊界"
+regexes = ['''sk-ant-not-a-real-secret''']

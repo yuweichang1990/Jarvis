@@ -12,7 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
 const schemaDir = path.join(repoRoot, "assets", "schemas");
 
-const EXPECTED_COUNT = 6;
+const EXPECTED_COUNT = 7;
 
 function main() {
   let entries;
@@ -55,7 +55,7 @@ function main() {
   if (files.length !== EXPECTED_COUNT) {
     console.error(
       `預期 assets/schemas/ 恰有 ${EXPECTED_COUNT} 份 schema（session、card、catalog、` +
-        `stage-guide、scene-digest、skeleton-draft），實際 ${files.length} 份：${files.join(", ")}`
+        `stage-guide、scene-digest、skeleton-draft、registry），實際 ${files.length} 份：${files.join(", ")}`
     );
     return 1;
   }

@@ -1,5 +1,6 @@
 // T-25 e2e：主殼相關——第 9（空狀態零請求）、18（重畫不疊影、人畫元素不動）、
-// 23（頂欄圖名）、28（「？」小抄）條；第 5、22 條（佈景主題）拍板豁免記 skip。
+// 23（頂欄圖名）、28（「？」小抄）條；第 5、22 條（佈景主題與慣用手）原記豁免，
+// 2026-07-12 豁免收回後改為實測（docs/decisions/2026-07-12-revoke-theme-exemption.md）。
 // 條目編號一律指 docs/design-2026-07-10/02-experience.md §7 的 28 條翻譯表。
 import { test, expect } from "playwright/test";
 import { openApp, waitForCanvas, chatSignals, drawSignals, journeyDraft } from "./helpers";
@@ -32,10 +33,12 @@ test("e2e 第 18 條：重畫不疊影、人畫元素不動（真 Excalidraw 場
   await openApp(page);
   await waitForCanvas(page);
 
-  const digest = await page.evaluate(() => {
+  const digest = await page.evaluate(async () => {
+    // applySkeleton 現在是可等待的（分批上畫，決策 2026-07-12 sceneport-async-batch-draw）：
+    // 每次套用都等落定再進下一步，讀場景時才是收尾後的真相。
     const h = (window as unknown as {
       __jarvisTest: {
-        applySkeleton(sk: unknown, mode: string): void;
+        applySkeleton(sk: unknown, mode: string): Promise<{ status: string }>;
         addHumanRects(labels: string[]): void;
         readScene(): { nodes: { semanticKey?: string; text?: string }[] };
       };
@@ -44,10 +47,10 @@ test("e2e 第 18 條：重畫不疊影、人畫元素不動（真 Excalidraw 場
       { semanticKey: "demo/甲", type: "rectangle", label: "甲" },
       { semanticKey: "demo/乙", type: "rectangle", label: "乙" },
     ];
-    h.applySkeleton(sk, "draft"); // AI 第一次上畫
+    await h.applySkeleton(sk, "draft"); // AI 第一次上畫
     h.addHumanRects(["人畫的框"]); // 人在旁邊畫一個框
-    h.applySkeleton(sk, "replace"); // 同輪重畫（整批替換軌）
-    h.applySkeleton(sk, "replace"); // 再重畫一次——不疊影的關鍵斷言
+    await h.applySkeleton(sk, "replace"); // 同輪重畫（整批替換軌）
+    await h.applySkeleton(sk, "replace"); // 再重畫一次——不疊影的關鍵斷言
     return h.readScene();
   });
 
@@ -98,7 +101,40 @@ test("e2e 第 28 條：「？」小抄開合（Esc 與點外收起）", async ({
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
-// 佈景主題兩條：2026-07-10 拍板 v1 不做，記豁免。
-// 決策紀錄：docs/decisions/2026-07-10-adr-12-13-14-ratification.md（六項連帶表態第 5 項）。
-test.skip("e2e 第 5 條：佈景主題（拍板豁免，v1 不做）", () => {});
-test.skip("e2e 第 22 條：佈景主題切換（拍板豁免，v1 不做）", () => {});
+test("e2e 第 5 條：外觀切深色即時生效，重載後仍是深色", async ({ page }) => {
+  await openApp(page);
+  // 預設跟隨系統（Playwright 預設淺色環境）→ 淺色
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await page.getByRole("button", { name: "設定" }).click();
+  // exact：偏好區塊（section）的名字「語音、筆與外觀」也含「外觀」，光用子字串 label 會歧義。
+  await page.getByLabel("外觀", { exact: true }).selectOption("dark");
+  // 設定頁還開著就要生效（即時套用，不等關頁）
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  // 重載：偏好存在 localStorage，深色主題還在
+  await page.reload();
+  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("e2e 第 22 條：慣用手切左手——操作鈕鏡像到非握筆側", async ({ page }) => {
+  await openApp(page);
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-handedness", "right");
+
+  await page.getByRole("button", { name: "設定" }).click();
+  await page.getByLabel("慣用手").selectOption("left");
+  await page.getByRole("button", { name: "返回" }).click();
+
+  // 殼標記翻面＋送出鍵列反轉（送出鍵移到非握筆側）；純版面、行為不變。
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-handedness", "left");
+  const inputRowDirection = await page
+    .getByTestId("chat-input-row")
+    .evaluate((el) => getComputedStyle(el).flexDirection);
+  expect(inputRowDirection).toBe("row-reverse");
+  // 畫布「？」鈕換到左上角（左手握筆時，操作鈕從右上鏡像到左上）
+  const helpLeft = await page
+    .getByRole("button", { name: "操作小抄" })
+    .evaluate((el) => getComputedStyle(el).left);
+  expect(helpLeft).toBe("12px");
+});

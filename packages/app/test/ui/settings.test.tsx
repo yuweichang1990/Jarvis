@@ -109,6 +109,75 @@ describe("SettingsKeyPanel 五種話術逐字對照（FR-16／FR-17、05-flows �
   });
 });
 
+describe("SettingsKeyPanel onKeyValidated（缺金鑰引路的自動續送時機）", () => {
+  it("驗證通過（ok）且存好 → 通知恰好一次", async () => {
+    const { vault } = makeVault("ok");
+    const onKeyValidated = vi.fn();
+    render(<SettingsKeyPanel vault={vault} onKeyValidated={onKeyValidated} />);
+    fireEvent.change(keyInput(), { target: { value: fakeKey() } });
+    clickTest();
+
+    await screen.findByText(KEY_VERDICT_MESSAGES.ok);
+    expect(onKeyValidated).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["auth", "金鑰不對"],
+    ["quota", "額度不足"],
+    ["rate_limited", "限流"],
+    ["other", "其餘失敗"],
+  ] as const)("驗證不過（%s，%s）→ 不通知", async (outcome) => {
+    const { vault } = makeVault(outcome);
+    const onKeyValidated = vi.fn();
+    render(<SettingsKeyPanel vault={vault} onKeyValidated={onKeyValidated} />);
+    fireEvent.change(keyInput(), { target: { value: fakeKey(outcome) } });
+    clickTest();
+
+    await screen.findByText(KEY_VERDICT_MESSAGES[outcome]);
+    expect(onKeyValidated).not.toHaveBeenCalled();
+  });
+
+  it("沒網路（network，離線暫存）→ 不通知：那把鑰匙還沒驗過，回來不能當作可續送", async () => {
+    const { vault } = makeVault("network");
+    const onKeyValidated = vi.fn();
+    render(<SettingsKeyPanel vault={vault} onKeyValidated={onKeyValidated} />);
+    fireEvent.change(keyInput(), { target: { value: fakeKey("net") } });
+    clickTest();
+
+    await screen.findByText(KEY_VERDICT_MESSAGES.network);
+    expect(onKeyValidated).not.toHaveBeenCalled();
+  });
+
+  it("空輸入 → 不通知（也不花探測）", async () => {
+    const { vault } = makeVault("ok");
+    const onKeyValidated = vi.fn();
+    render(<SettingsKeyPanel vault={vault} onKeyValidated={onKeyValidated} />);
+    clickTest();
+
+    await screen.findByText(KEY_VERDICT_MESSAGES.empty);
+    expect(onKeyValidated).not.toHaveBeenCalled();
+  });
+
+  it("驗證通過但儲存失敗（vault 拒收）→ 不通知：沒存好就不能宣稱能續聊", async () => {
+    const probe = vi.fn(async () => "ok" as ProbeOutcome);
+    const failingStorage = {
+      load: async () => null,
+      save: async () => {
+        throw new Error("storage rejected");
+      },
+      remove: async () => undefined,
+    };
+    const vault = createKeyVault({ storage: failingStorage, probe });
+    const onKeyValidated = vi.fn();
+    render(<SettingsKeyPanel vault={vault} onKeyValidated={onKeyValidated} />);
+    fireEvent.change(keyInput(), { target: { value: fakeKey("bad-store") } });
+    clickTest();
+
+    await screen.findByText(KEY_VERDICT_MESSAGES.ok); // 話術照 verdict 顯示
+    expect(onKeyValidated).not.toHaveBeenCalled(); // 但沒存好就不通知
+  });
+});
+
 describe("SettingsKeyPanel 一鍵清除（確認一步）", () => {
   async function storeAKey() {
     const { vault } = makeVault("ok");

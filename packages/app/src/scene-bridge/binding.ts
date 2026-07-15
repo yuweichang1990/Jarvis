@@ -28,3 +28,8 @@ export function requireBound(): { api: ExcalidrawApiLike; deps: SceneBridgeDeps 
   if (boundApi === null || boundDeps === null) throw new SceneBridgeNotBoundError();
   return { api: boundApi, deps: boundDeps };
 }
+
+/** 綁定與否的無擲查詢：純裝飾層（幽靈游標座標換算）用它決定「回 null」而不是丟錯。 */
+export function isBound(): boolean {
+  return boundApi !== null && boundDeps !== null;
+}

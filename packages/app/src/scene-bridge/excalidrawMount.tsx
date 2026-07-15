@@ -28,6 +28,12 @@ export interface ExcalidrawMountProps {
    * when the approach switches, so this re-seeds cleanly.
    */
   penModeEnabled?: boolean;
+  /**
+   * App 介面佈景主題（決策 2026-07-12 revoke-theme-exemption）：轉交 Excalidraw 的
+   * theme 屬性換畫布外觀；使用者畫的元素顏色是使用者資料，Excalidraw 的 theme 只換
+   * 介面深淺、不改元素資料。命名用 uiTheme 避開 Mermaid 圖表主題（spec/08 的 theme）。
+   */
+  uiTheme?: "light" | "dark";
   /** Receives the imperative API handle once ready (used by the spike; later by SceneBridge). */
   onExcalidrawAPI?: (api: ExcalidrawImperativeAPI) => void;
   /** Excalidraw children (menus, footer, ...); passed straight through. */
@@ -36,12 +42,14 @@ export interface ExcalidrawMountProps {
 
 export function ExcalidrawMount({
   penModeEnabled = false,
+  uiTheme,
   onExcalidrawAPI,
   children,
 }: ExcalidrawMountProps) {
   return (
     <Excalidraw
       initialData={{ appState: { penMode: penModeEnabled, penDetected: penModeEnabled } }}
+      theme={uiTheme}
       excalidrawAPI={onExcalidrawAPI}
     >
       {children}

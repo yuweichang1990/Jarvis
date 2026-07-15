@@ -234,16 +234,25 @@ function commitPlan(plan: DossierWritePlan): Promise<{ written: string[] }>;
 白話：AI 與畫布之間的翻譯官——把 AI 的結構化畫圖指令上畫、把人改過的畫布讀回成 AI 看得懂的摘要。Excalidraw 的 API **只在這個模組被 import**，升版只改這一檔。
 
 ```ts
-// 把 Mermaid 草稿轉成官方元素骨架並上畫（五種原生圖型：flowchart、sequence、class、state、ER）。
-// 轉入當下由本層替每個元素補上語意鍵與 frame 標記。轉換失敗丟 SceneImportError（引擎接住走保底鏈）。
-function importMermaid(mmd: string): Promise<ExcalidrawElementSkeleton[]>;
+// 把 Mermaid 草稿轉成官方元素骨架（五種原生圖型：flowchart、sequence、class、state、ER）。
+// 只解析與補標記、**不上畫**——上畫統一走 applySkeleton（單一畫圖路徑，修掉首繪被套用兩次的
+// 舊缺陷）。catalogId 供本層在轉入當下替每個元素補語意鍵與 frame 標記（不同圖不共用外框標籤）。
+// 轉換失敗丟 SceneImportError（引擎接住走保底鏈）。
+function importMermaid(source: string, catalogId?: string): Promise<ExcalidrawElementSkeleton[]>;
 // 套用 AI 的 skeleton 草稿（SkeletonElement 見第 2 節）。套用機制分兩軌，由 mode 參數宣告：
 // "draft" 用於一張圖的第一版草稿——直接上新元素並掛 frame 標記；"replace" 用於同一輪內的串流中斷
 // 續畫與整張重畫（軌一）——先清掉同一 frame 標記下的舊 AI 元素、再全數上新元素，絕不疊影；
 // "update" 用於跨輪更新既有圖（軌二，FR-10 就地更新）——以語意鍵做 upsert，同鍵元素就地改內容、
 // 不動位置與尺寸，更新草稿中不再出現的鍵其對應 AI 元素移除。三種模式都不碰人畫的元素，
 // 人拉到 AI 框上的連線在 update 模式下全數保留（時序見 05-flows §3.e）。
-function applySkeleton(sk: SkeletonElement[], mode: "draft" | "replace" | "update"): void;
+// 2026-07-12 起改為可等待（分批上畫，docs/decisions/2026-07-12-sceneport-async-batch-draw.md）：
+// 有節奏器時分批上畫、等畫圖落定才 resolve，引擎必須等 settle 後才寫卷宗。回報 DrawOutcome——
+// completed＝整張畫完；interrupted＝人動筆讓路（含畫到第幾批）。分批的每一拍都是合法場景、
+// 畫布是真相源：中斷仍照實保存當下畫布，對話如實補一句「畫到第幾段停了」。
+function applySkeleton(sk: SkeletonElement[], mode: "draft" | "replace" | "update"): Promise<DrawOutcome>;
+type DrawOutcome =
+  | { status: "completed" }
+  | { status: "interrupted"; drawnBatches: number; totalBatches: number };
 // 讀回整個場景成決定性摘要（SceneDigest 的形狀見第 2 節）。每段元素文字先過 sanitize，命中注入
 // 樣式就在該節點 flags 打 "injection_suspect"；元素數超過門檻退化為層級摘要並標 truncated。
 function readScene(): SceneDigest;
@@ -399,7 +408,7 @@ skeleton 元素的完整欄位驗證（形狀、文字、綁定等）由 `skelet
 | NoRouteError（無規則命中） | route | 本輪不產圖、續問；記 log 供規則表補洞 |
 | 圖型不在五種原生可轉之列 | 起草輪 | 草稿走 skeleton 直出，approxNote 必填（ADR-12） |
 | skeleton 或 Mermaid 草稿驗不過、轉換丟例外 | validate 與 SceneBridge | fail-closed：對話明講「這張圖這步沒畫成」並改貼文字表格；全程不出現靜態圖片，不寫壞場景檔、不留半張圖 |
-| API 呼叫失敗（網路、額度、5xx） | ApiClient | 如實顯示錯誤，**絕不自動重試**；重試按鈕由人按，每按一次都是明白的花費決定 |
+| API 呼叫失敗（網路、額度、5xx） | ApiClient | 白話告知失敗類別；原文進日誌（2026-07-12 錯誤白話層決策），**絕不自動重試**；重試按鈕由人按，每按一次都是明白的花費決定 |
 | 串流中斷 | ApiClient | 已收內容保留；人按「繼續」後以圖為單位整批替換補畫（05-flows §3.e），人畫的元素不動 |
 | 單場費用超過軟上限 | getSessionUsage | 明講「這場已花約 X 元，要繼續嗎」，使用者點頭才續 |
 | 場景元素文字命中注入樣式 | readScene 的 sanitize | 該節點打 injection_suspect 旗標、當資料不當指令；**本輪禁用截圖通道**，只送結構摘要 |

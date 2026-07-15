@@ -31,8 +31,9 @@ test("e2e 第 17 條：AI 回合中鎖送出、連點不重送、狀態藥丸如
   await input.fill("第一句話");
   await input.press("Enter");
 
-  // 思考中：藥丸可見、送出鍵鎖住
-  await expect(page.getByText("jarvis 思考中…")).toBeVisible();
+  // 回合中：進度膠囊可見（感知步的拍板句——五步進度，決策 2026-07-12
+  // streaming-optimistic-display）、送出鍵鎖住
+  await expect(page.getByText("正在讀你剛說的")).toBeVisible();
   const sendButton = page.getByRole("button", { name: "送出" });
   await expect(sendButton).toBeDisabled();
 

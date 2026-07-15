@@ -14,6 +14,7 @@ import type { ValidateResult } from "../key-vault";
 import type { JarvisPlatform } from "../platform/types";
 import { KEY_STORAGE_NOTES } from "./platformCopy";
 import { SETTINGS_COPY, type SettingsKeyVault } from "./settingsTypes";
+import { TOKENS } from "./theme";
 
 export interface SettingsKeyPanelProps {
   /** 金鑰保管的窄口（型別上就沒有 getKey，設定頁碰不到明文）。 */
@@ -22,9 +23,19 @@ export interface SettingsKeyPanelProps {
   insecureKeyStorage?: boolean;
   /** 平台別話術（X-04）：傳了就照 KEY_STORAGE_NOTES 講「金鑰收在哪」，優先於舊旗標。 */
   platform?: JarvisPlatform;
+  /**
+   * 只在「驗證通過（verdict ok）且金鑰真的存好」時通知一次（缺金鑰引路的自動續送靠它；
+   * 決策 2026-07-12 key-onboarding-auto-resume）。離線暫存（network）與各種失敗都不算。
+   */
+  onKeyValidated?: () => void;
 }
 
-export function SettingsKeyPanel({ vault, insecureKeyStorage, platform }: SettingsKeyPanelProps): JSX.Element {
+export function SettingsKeyPanel({
+  vault,
+  insecureKeyStorage,
+  platform,
+  onKeyValidated,
+}: SettingsKeyPanelProps): JSX.Element {
   const [draft, setDraft] = useState(""); // 輸入框當下值（唯一持有處，交給 vault 後不另存）
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,9 +61,11 @@ export function SettingsKeyPanel({ vault, insecureKeyStorage, platform }: Settin
     try {
       const verdict = await vault.validateKey(draft);
       // 通過→存；沒網路→離線暫存（vault 內部不標已驗證，恢復連線後仍要重驗）。
+      let storedOk = false;
       if (verdict.verdict === "ok" || verdict.verdict === "network") {
         try {
           await vault.setKey(draft);
+          storedOk = true;
         } catch {
           // vault 拒收就當沒存，話術照 verdict 顯示、不假裝存好了。
         }
@@ -60,6 +73,8 @@ export function SettingsKeyPanel({ vault, insecureKeyStorage, platform }: Settin
       await refreshStored();
       setResult(verdict);
       if (verdict.verdict === "ok") setDraft(""); // 成功後不讓明文續留 state tree
+      // 驗證通過且真的存好，才對外通知恰好一次（離線暫存不算——那把鑰匙還沒驗過）。
+      if (verdict.verdict === "ok" && storedOk) onKeyValidated?.();
     } catch {
       // 非預期例外：退到誠實的一般化話術，不猜原因、不宣告模式。
       setResult({ valid: false, message: KEY_VERDICT_MESSAGES.other, verdict: "other" });
@@ -155,15 +170,17 @@ export function SettingsKeyPanel({ vault, insecureKeyStorage, platform }: Settin
 const styles: Record<string, CSSProperties> = {
   section: { display: "flex", flexDirection: "column", gap: 8, fontFamily: "system-ui, sans-serif" },
   title: { margin: 0, fontSize: 17, fontWeight: 600 },
-  intro: { margin: 0, fontSize: 13, color: "#555", lineHeight: 1.5 },
-  warning: { margin: 0, fontSize: 13, color: "#8a6d00", lineHeight: 1.5 },
-  storageNote: { margin: 0, fontSize: 13, color: "#555", lineHeight: 1.5 },
+  intro: { margin: 0, fontSize: 13, color: TOKENS.textSecondary, lineHeight: 1.5 },
+  warning: { margin: 0, fontSize: 13, color: TOKENS.warningText, lineHeight: 1.5 },
+  storageNote: { margin: 0, fontSize: 13, color: TOKENS.textSecondary, lineHeight: 1.5 },
   inputRow: { display: "flex", alignItems: "center", gap: 8 },
   input: {
     flex: 1,
     padding: "9px 12px",
     borderRadius: 10,
-    border: "1px solid #d0d0d0",
+    border: `1px solid ${TOKENS.borderStrong}`,
+    background: TOKENS.surface,
+    color: TOKENS.text,
     fontSize: 14,
     fontFamily: "monospace",
   },
@@ -172,24 +189,24 @@ const styles: Record<string, CSSProperties> = {
     padding: "9px 14px",
     borderRadius: 10,
     border: "none",
-    background: "#2d6cdf",
-    color: "#fff",
+    background: TOKENS.accent,
+    color: TOKENS.onAccent,
     fontSize: 14,
     cursor: "pointer",
   },
-  ok: { fontSize: 14, color: "#0f5132", lineHeight: 1.5 },
-  bad: { fontSize: 14, color: "#b3261e", lineHeight: 1.5 },
-  storedHint: { margin: 0, fontSize: 13, color: "#555" },
-  help: { margin: 0, fontSize: 13, color: "#2d6cdf" },
+  ok: { fontSize: 14, color: TOKENS.successText, lineHeight: 1.5 },
+  bad: { fontSize: 14, color: TOKENS.dangerText, lineHeight: 1.5 },
+  storedHint: { margin: 0, fontSize: 13, color: TOKENS.textSecondary },
+  help: { margin: 0, fontSize: 13, color: TOKENS.accentText },
   confirmRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  confirmPrompt: { fontSize: 13, color: "#b3261e", flex: "1 1 100%" },
+  confirmPrompt: { fontSize: 13, color: TOKENS.dangerText, flex: "1 1 100%" },
   clearButton: {
     alignSelf: "flex-start",
     padding: "6px 12px",
     borderRadius: 8,
-    border: "1px solid #d0d0d0",
+    border: `1px solid ${TOKENS.borderStrong}`,
     background: "transparent",
-    color: "#b3261e",
+    color: TOKENS.dangerText,
     fontSize: 13,
     cursor: "pointer",
   },
@@ -197,16 +214,17 @@ const styles: Record<string, CSSProperties> = {
     padding: "6px 12px",
     borderRadius: 8,
     border: "none",
-    background: "#b3261e",
-    color: "#fff",
+    background: TOKENS.danger,
+    color: TOKENS.onDanger,
     fontSize: 13,
     cursor: "pointer",
   },
   plainButton: {
     padding: "6px 12px",
     borderRadius: 8,
-    border: "1px solid #d0d0d0",
+    border: `1px solid ${TOKENS.borderStrong}`,
     background: "transparent",
+    color: TOKENS.text,
     fontSize: 13,
     cursor: "pointer",
   },

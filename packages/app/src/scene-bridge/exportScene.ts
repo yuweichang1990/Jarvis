@@ -13,19 +13,28 @@ export interface ExportableScene {
   files: Record<string, unknown>;
 }
 
+/**
+ * 匯出一律鎖淺色底（決策 2026-07-12 revoke-theme-exemption 第 2 條）：就算 app 介面
+ * 切了深色、或場景 appState 帶著 exportWithDarkMode，圖檔匯出物與檔案櫃縮圖都要在
+ * 任何環境可讀。回傳新物件、不動原 appState。
+ */
+function lightExportAppState(appState: Record<string, unknown>): Record<string, unknown> {
+  return { ...appState, exportWithDarkMode: false, theme: "light" };
+}
+
 export function exportSceneWith(deps: ExportDeps) {
   return async function exportSceneImpl(fmt: "svg" | "png", scene: ExportableScene): Promise<Blob> {
     if (fmt === "svg") {
       const svg = await deps.exportToSvg({
         elements: scene.elements,
-        appState: scene.appState,
+        appState: lightExportAppState(scene.appState),
         files: scene.files,
       });
       return new Blob([svg.outerHTML], { type: "image/svg+xml" });
     }
     return deps.exportToBlob({
       elements: scene.elements,
-      appState: scene.appState,
+      appState: lightExportAppState(scene.appState),
       files: scene.files,
       mimeType: "image/png",
     });

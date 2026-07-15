@@ -32,6 +32,11 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from lib.schema import SchemaValidationError, validate  # noqa: E402  (在 sys.path 操作之後)
 from lib.asset_paths import find_assets_dir  # noqa: E402
+from lib.error_copy import (  # noqa: E402  錯誤白話翻譯層（CLI 出口用；決策 2026-07-12）
+    envelope,
+    plain_schema_sentence,
+    translate_json_decode_error,
+)
 
 # 預設資料路徑：資料自 T-04 起搬到 assets/，兩形態共用、不再各留副本。
 # assets/ 的相對層數隨執行位置而異（monorepo 原始碼樹 vs. 佈署副本），
@@ -199,30 +204,42 @@ def route(signal: dict, rules: list[dict], catalog: tuple[dict, ...]) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def _read_json_file(p: Path, what: str) -> Any:
+    """讀檔＋解析 JSON；失敗 raise RouterRuleError，訊息為白話兩行制信封。
+
+    白話第一行一定含檔案路徑；英文原文降到「原文：」第二行當日誌
+    （決策 2026-07-12-error-plain-language-layer；例外型別不變）。
+    """
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        plain = f"讀不到{what}檔案 {p}（可能不存在、被鎖住或沒有權限）。"
+        raise RouterRuleError(envelope(plain, str(exc))) from exc
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        plain = f"{what}檔案 {p} 的內容不是合法 JSON：{translate_json_decode_error(exc)}。"
+        raise RouterRuleError(envelope(plain, str(exc))) from exc
+
+
 def load_catalog_from_file(path: str | Path) -> tuple[dict, ...]:
     """從 JSON 檔載入並驗證圖目錄，回傳不可變 tuple（fail-closed）。
 
-    驗證不過 raise RouterRuleError（包裝 SchemaValidationError，統一 caller 介面）。
+    驗證不過 raise RouterRuleError（包裝 SchemaValidationError，統一 caller 介面；
+    訊息為白話兩行制信封，欄位路徑保留在白話行）。
     """
-    p = Path(path)
-    try:
-        raw: Any = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RouterRuleError(f"catalog 載入失敗 {path}: {exc}") from exc
+    raw: Any = _read_json_file(Path(path), "圖目錄（catalog）")
     try:
         validated: list[dict] = validate(raw, "catalog")
     except SchemaValidationError as exc:
-        raise RouterRuleError(f"catalog schema 驗證失敗: {exc}") from exc
+        plain = plain_schema_sentence(str(exc), subject="圖目錄（catalog）")
+        raise RouterRuleError(envelope(plain, str(exc))) from exc
     return tuple(validated)
 
 
 def load_rules_from_file(path: str | Path) -> list[dict]:
     """從 JSON 檔載入規則表（結構驗證在 route() 呼叫時才做）。"""
-    p = Path(path)
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RouterRuleError(f"rules 載入失敗 {path}: {exc}") from exc
+    return _read_json_file(Path(path), "路由規則（rules）")
 
 
 # ---------------------------------------------------------------------------
@@ -272,19 +289,25 @@ def _main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    # 解析訊號
+    # 解析訊號（失敗走兩行制信封：第一行白話、第二行原文，決策 2026-07-12）
     if args.signal:
         try:
             signal: Any = json.loads(args.signal)
         except json.JSONDecodeError as exc:
-            print(f"訊號 JSON 解析失敗: {exc}", file=sys.stderr)
+            plain = f"訊號解析失敗：{translate_json_decode_error(exc)}。"
+            print(envelope(plain, str(exc)), file=sys.stderr)
             return 2
     else:
         try:
             # utf-8-sig 相容 BOM（Windows PowerShell Out-File 預設產生 UTF-8 with BOM）
             signal = json.loads(Path(args.signal_file).read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError) as exc:
-            print(f"訊號檔案讀取失敗: {exc}", file=sys.stderr)
+        except OSError as exc:
+            plain = f"訊號檔案讀取失敗：讀不到 {args.signal_file}（可能不存在、被鎖住或沒有權限）。"
+            print(envelope(plain, str(exc)), file=sys.stderr)
+            return 2
+        except json.JSONDecodeError as exc:
+            plain = f"訊號檔案讀取失敗：{translate_json_decode_error(exc)}。"
+            print(envelope(plain, str(exc)), file=sys.stderr)
             return 2
 
     # 載入 catalog
@@ -305,7 +328,9 @@ def _main(argv: list[str] | None = None) -> int:
     try:
         result = route(signal, rules, catalog)
     except SchemaValidationError as exc:
-        print(f"訊號驗證失敗: {exc}", file=sys.stderr)
+        # jsonschema 的英文細節翻成白話（欄位路徑保留），原文降到第二行當日誌
+        plain = plain_schema_sentence(str(exc), subject="這份訊號")
+        print(envelope(plain, str(exc)), file=sys.stderr)
         return 2
     except RouterRuleError as exc:
         print(f"規則表不合法: {exc}", file=sys.stderr)

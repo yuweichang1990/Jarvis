@@ -5,13 +5,14 @@
 //
 // 為什麼要注入而不直接呼叫：真 mermaid 解析需要瀏覽器 DOM（比照 T-17），所以「把 .mmd
 // 轉成場景與 SVG」這件事包成一個注入的 convert 函式——單元層給假件、真件由組裝層接
-// scene-bridge（importMermaid → 讀場景 → exportScene）。檔案系統同理以假件可測。
+// scene-bridge（importMermaid 解析補鍵 → await applySkeleton 上畫 → 讀場景 → exportScene；
+// 2026-07-12 起 importMermaid 只解析不上畫，上畫走 applySkeleton 單一路徑）。檔案系統同理以假件可測。
 //
-// mermaidDraft 記錄慣例（審查 M2，主 agent 裁決）：04-data §6.2 說「原 .mmd 路徑記入
-// mermaidDraft」；本模組落盤的 diagrams.json 形狀刻意沿用 dossier-writer（T-18）的
-// buildManifestJson（鍵=sceneFile、值={catalogId,name,approxNote}），並不帶 mermaidDraft
-// 欄位。該記錄以「同 basename 的 .mmd 原檔原樣保留於磁碟」慣例兌現（遷移從不刪或改 .mmd）；
-// mermaidDraft 是否落進 manifest 屬 T-18 格式的既有現實，格式收斂列 04-data §7 收尾清單。
+// mermaidDraft 顯式欄位（D6，2026-07-15 收斂原 T-26 掛帳）：遷移升級條目時把原 .mmd
+// 路徑寫進 mermaidDraft 欄位（04-data §6.2「原 .mmd 路徑記入 mermaidDraft」自此為顯式
+// 落盤，不再只靠「同 basename 的 .mmd 檔保留於磁碟」的隱含慣例）。欄位選填、向後相容：
+// 舊 manifest 沒有此欄位照樣可讀，讀取端（FileCabinet）無欄位時回退同 basename 慣例。
+// 欄位值必須過與鍵同級的正典路徑防線（safeMmdFile），不合規 fail-closed 整批中止。
 import type {
   DeleteFileOptions,
   Directory,
@@ -36,7 +37,8 @@ export interface MigrationFsLike {
 
 /**
  * 把一張 Mermaid 圖轉入畫布並交出「規範化前的場景 JSON」與「重出的 SVG」的注入邊界。
- * 真件（組裝層）：對一塊乾淨畫布呼叫 scene-bridge 的 importMermaid(mmd, {catalogId})，
+ * 真件（組裝層）：對一塊乾淨畫布呼叫 scene-bridge 的 importMermaid(mmd, {catalogId})
+ * 取得補鍵後的骨架（只解析、不上畫），await applySkeleton(骨架, "draft") 上畫落定後，
  * 讀回場景元素組成完整場景，再 exportScene("svg")；每張圖要在獨立畫布上轉，彼此不疊。
  */
 export type MermaidConverter = (input: {
@@ -49,6 +51,8 @@ export interface PersistedEntry {
   catalogId: string;
   name: string;
   approxNote: string | null;
+  /** AI 草稿留檔（原 .mmd）的卷宗內正典相對路徑；選填，舊 manifest 沒有此欄位（D6）。 */
+  mermaidDraft?: string;
 }
 
 /** diagrams.json 整份（與 dossier-writer 落盤格式一致：鍵→值）。 */

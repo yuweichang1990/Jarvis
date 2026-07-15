@@ -21,6 +21,7 @@
     "export": "python src/jarvis/scripts/export_diagram.py",
     "lint:mmd": "python src/jarvis/scripts/mmdlint.py",
     "validate:schemas": "node tools/validate-schemas/validate-schemas.mjs",
+    "scan:secrets": "node tools/secret-scan/scan-secrets.mjs",
     "golden:build": "esbuild tools/golden-replay/replay.ts --bundle --platform=node --format=esm --outfile=tools/golden-replay/out/replay.mjs --external:@anthropic-ai/sdk",
     "golden:replay": "npm run golden:build && node tools/golden-replay/out/replay.mjs",
     "golden:replay:live": "npm run golden:build && node tools/golden-replay/out/replay.mjs --live",

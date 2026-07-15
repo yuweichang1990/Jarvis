@@ -36,6 +36,7 @@ from typing import Any
 
 from lib.schema import SchemaValidationError, validate
 from lib.asset_paths import find_assets_dir
+from lib.turn_signals import merge_turn_signals
 
 
 class DossierWriteError(Exception):
@@ -82,6 +83,26 @@ def _check_file_path_safe(file_str: str, dossier_abs: Path) -> None:
         raise DossierWriteError(
             f"diagrams[].file 不得逃逸出卷宗目錄：{file_str!r}（違反 O-1 卷宗邊界）"
         )
+
+
+def _read_previous_session(dossier_abs: Path) -> dict | None:
+    """讀既有 .design/session.json 供逐輪訊號續接（D7）。
+
+    檔案不存在、讀不到（含編碼壞掉——例如被 PowerShell 5.1 的 Out-File
+    以預設 UTF-16 重存）或內容不是合法 JSON 物件 → 回 None：壞檔上沒有
+    可信的歷史可續，軌跡從頭累積——與 SKILL.md 開場對壞檔「改名重來」的
+    復原行為一致，不因記軌跡這件事擋住合法的新狀態落盤。
+    utf-8-sig：與 _load_catalog_by_id 同理，容忍 PowerShell 存檔常見的
+    BOM——內容其實完好時續接歷史，不誤判成壞檔把軌跡丟掉。
+    """
+    path = dossier_abs / ".design" / "session.json"
+    if not path.is_file():
+        return None
+    try:
+        obj: Any = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 def _resolve_approx_note(diag_update: dict, catalog_entry: dict) -> str | None:
@@ -501,7 +522,10 @@ def write_dossier(
     update（DossierUpdate）鍵：
       intent_md?        → intent.md 自由文字（str）
       architecture_md?  → architecture.md 自由文字（str）；提供時自動附加兩個固定節
-      session?          → SessionState dict（先 validate("session") 再寫 .design/session.json）
+      session?          → SessionState dict（先 validate("session")；D7 起落盤前自動把
+                          當輪訊號快照追加進 turnSignals——呼叫端自帶 turnSignals 則原樣
+                          尊重——併完再驗一次才寫 .design/session.json；舊檔軌跡被手改壞
+                          時比照壞 JSON：丟棄舊軌跡從頭累積，不擋合法的新狀態落盤）
       diagrams?         → [{catalogId, file, mermaid, approxNote?}]
       cards?            → [Card]；提供時在 intent.md 末尾附三類卡片固定區塊
       contradictions?   → [{description, resolved, axis?}]；提供時附矛盾點名區塊
@@ -580,6 +604,24 @@ def write_dossier(
     # 1f. 驗證圖表路徑安全、catalogId 存在、approxNote、session schema
     validated_diagrams = _validate_all(update, dossier_abs, catalog_by_id)
 
+    # 1g. D7 逐輪訊號：session 落盤前先併入既有軌跡（讀舊檔＋追加一筆快照，
+    #     不可變風格——組新物件、稍後整份重寫），併完再過一次 session schema。
+    #     驗不過時分兩種情況（golden-replay-notes §8）：
+    #     - 壞的是舊檔上被手改壞的 turnSignals → 比照壞 JSON 的待遇，丟棄舊
+    #       軌跡、從頭累積（不因記軌跡這件事擋住合法的新狀態落盤、永不自癒）
+    #     - 丟棄舊軌跡重驗仍不過 → 壞的是本輪 update 本身，整筆拒絕（fail-closed）
+    merged_session: dict | None = None
+    if update.get("session") is not None:
+        previous_session = _read_previous_session(dossier_abs)
+        merged_session = merge_turn_signals(update["session"], previous_session)
+        try:
+            validate(merged_session, "session")  # 失敗 raise SchemaValidationError
+        except SchemaValidationError:
+            if previous_session is None:
+                raise  # 沒有舊軌跡可歸咎，就是本輪 update 不合法
+            merged_session = merge_turn_signals(update["session"], None)
+            validate(merged_session, "session")  # 新快照照常驗證，仍不過就整筆拒絕
+
     # ── Phase 2：驗證全部通過，開始落盤 ──────────────────────────────────
     written: list[str] = []
 
@@ -621,12 +663,11 @@ def write_dossier(
         file_abs.write_text(diag["mermaid"], encoding="utf-8")
         written.append(file_rel)
 
-    # .design/session.json
-    session = update.get("session")
-    if session is not None:
+    # .design/session.json（寫的是 1g 併好逐輪訊號的版本，非 update 原件）
+    if merged_session is not None:
         session_path = dossier_abs / ".design" / "session.json"
         session_path.write_text(
-            json.dumps(session, ensure_ascii=False, indent=2),
+            json.dumps(merged_session, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         written.append(".design/session.json")

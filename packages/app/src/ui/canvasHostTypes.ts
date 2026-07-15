@@ -1,24 +1,34 @@
 // CanvasHost（T-22）對外型別。獨立一檔，避免 CanvasHost.tsx 與 useBatchDrawing.ts 互引成環。
 import type { ReactNode, ComponentType } from "react";
 import type { ExcalidrawImperativeAPI } from "../scene-bridge/excalidrawMount";
+import type { CursorGesture, ScenePoint, ViewportPoint } from "../scene-bridge/types";
 import type { PenOnlyConfig } from "./penOnlyMode";
 import type { SchedulerClock } from "./batchScheduler";
+import type { Handedness } from "./settingsTypes";
+import type { UiTheme } from "./theme";
 
 /**
  * 畫布掛載件的形狀：預設是 scene-bridge 轉出的 ExcalidrawMount，測試可注入假件避免在
  * jsdom 真渲染 Excalidraw。CanvasHost 只透過 scene-bridge 取得畫布元件，不直接 import
- * Excalidraw（架構圈禁規則 b）。
+ * Excalidraw（架構圈禁規則 b）。uiTheme 是 App 介面的佈景主題（轉交 Excalidraw 的
+ * theme 屬性）；命名避開 Mermaid 圖表主題（spec/08 AnchoredGesture 的 theme）。
  */
 export type CanvasMountComponent = ComponentType<{
   penModeEnabled?: boolean;
+  uiTheme?: UiTheme;
   onExcalidrawAPI?: (api: ExcalidrawImperativeAPI) => void;
   children?: ReactNode;
 }>;
 
-/** 一批＝一個語意單位（一個框連它的字、一條箭頭連它的標籤）。內容對節奏器不透明。 */
+/**
+ * 一批＝演出腳本的一拍（語意單位落定，或 F2c 的淡出／進場幀）。內容對節奏器不透明；
+ * 形狀與 scene-bridge 的 ApplyBatchDescriptor 結構相同（兩層不互相 import 引擎型別，
+ * 靠結構相容對接）。cursor＝幽靈游標的手勢（場景座標，F2b）：這批登場前游標先移到
+ * 的位置；沒帶就沿用上一個手勢（游標停在原地）。
+ */
 export interface DrawBatch {
   label?: string;
-  [key: string]: unknown;
+  cursor?: CursorGesture;
 }
 
 /** 一次 AI 上畫工作：要畫哪幾批、每一批怎麼畫、間隔多久。 */
@@ -64,4 +74,16 @@ export interface CanvasHostProps {
    * 未給時 CanvasHost 讀系統設定（matchMedia）；測試可直接注入布林值免用真 matchMedia。
    */
   reducedMotion?: boolean;
+  /** App 介面佈景主題；轉交畫布掛載件（Excalidraw 的 theme 屬性）。未給＝淺色預設。 */
+  uiTheme?: UiTheme;
+  /**
+   * 慣用手（＝握筆手）：left 時「？」鈕與畫圖藥丸整層鏡像到另一側，
+   * 讓操作鈕落在非握筆側（決策 2026-07-12 revoke-theme-exemption 第 4 條）。純版面。
+   */
+  handedness?: Handedness;
+  /**
+   * 幽靈游標的座標換算（場景 → 畫面，F2b）：預設接 scene-bridge 的 sceneToViewport
+   * （換算邏輯留在圈禁層），測試可注入假換算。回 null＝換算不到 → 游標不顯示。
+   */
+  toScreen?: (point: ScenePoint) => ViewportPoint | null;
 }

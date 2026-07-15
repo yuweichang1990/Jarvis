@@ -28,6 +28,13 @@ export interface StreamRequest {
   tools: ToolDefinition[];
   maxTokens: number;
   attachScreenshot?: Blob;
+  /**
+   * 使用者喊停的訊號（D1 真取消）：選填；有帶時原封不動交給官方 SDK 的
+   * per-request AbortSignal——abort 一按，對 api.anthropic.com 的 SSE 連線真的斷，
+   * BYOK 的 token 不再繼續燒。中止不是失敗：事件流安靜收尾（不吐 error），
+   * 已收 token 照樣走 finally 入帳。
+   */
+  signal?: AbortSignal;
 }
 
 /** 本次呼叫的用量彙整（usage 事件掛帶）。cacheCreationTokens＝快取寫入量，計費 1.25 倍輸入價。 */
@@ -65,6 +72,13 @@ export interface SessionUsage {
   totalTokens: number;
   estimatedUSD: number;
   exceeded: boolean;
+  /**
+   * 估價失敗的 fail-closed 標記（查不到牌價時翻真，之後整場維持真）。
+   * exceeded 已把它算進去（估不出花費一律當超限）；另外單獨外露是給 UI 分流用——
+   * 估價失敗時「再花 5 美元」晶片是永遠兌現不了的承諾（每按一次上限加 5、
+   * 但 exceeded 永遠是真），組裝層據此改給白話說明、不長晶片（審查修正 2026-07-13）。
+   */
+  estimationFailed: boolean;
 }
 
 /** 金鑰供應介面：正式版由 KeyVault（T-20）實作；本卡先以注入樁使用。 */
@@ -86,10 +100,18 @@ export interface RawStreamEvent {
   usage?: { output_tokens?: number };
 }
 
+/** SDK 每請求選項的最小結構視圖（官方 RequestOptions 的子集，目前只用 signal）。 */
+export interface SdkRequestOptions {
+  signal?: AbortSignal;
+}
+
 /** SDK 用戶端的最小結構視圖，供測試以假件替換。 */
 export interface SdkClientLike {
   messages: {
-    create(params: Record<string, unknown>): Promise<AsyncIterable<RawStreamEvent>>;
+    create(
+      params: Record<string, unknown>,
+      options?: SdkRequestOptions,
+    ): Promise<AsyncIterable<RawStreamEvent>>;
   };
 }
 

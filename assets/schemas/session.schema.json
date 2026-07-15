@@ -13,16 +13,11 @@
       "type": "string",
       "description": "自由文字，只留作脈絡；路由器不讀它（讀 intentCategory）"
     },
-    "axisMaturity": {
-      "type": "object",
-      "description": "意圖三軸成熟度，各 0..1，由感知層（LLM）每輪估出",
-      "required": ["problemAndAudience", "userFlow", "businessValue"],
-      "additionalProperties": false,
-      "properties": {
-        "problemAndAudience": { "$ref": "#/$defs/maturity" },
-        "userFlow": { "$ref": "#/$defs/maturity" },
-        "businessValue": { "$ref": "#/$defs/maturity" }
-      }
+    "axisMaturity": { "$ref": "#/$defs/axisMaturity" },
+    "turnSignals": {
+      "type": "array",
+      "description": "逐輪感知訊號的累積軌跡（D7 追加，選填）：每次帶著訊號落盤就追加一筆（輪次序號、當輪 phase、三軸分數），供 golden set 重放做逐輪基準比對。舊 session 檔沒有這個欄位照樣合法（向後相容）。",
+      "items": { "$ref": "#/$defs/turnSignal" }
     },
     "dossier": {
       "type": "string",
@@ -69,6 +64,29 @@
       "enum": ["who_or_pain", "user_flow", "business_value", "capability", "structure", "interaction", "data", "lifecycle", "dependency", "ops_concern", "unclear"]
     },
     "maturity": { "type": "number", "minimum": 0, "maximum": 1 },
+    "axisMaturity": {
+      "type": "object",
+      "description": "意圖三軸成熟度，各 0..1，由感知層（LLM）每輪估出",
+      "required": ["problemAndAudience", "userFlow", "businessValue"],
+      "additionalProperties": false,
+      "properties": {
+        "problemAndAudience": { "$ref": "#/$defs/maturity" },
+        "userFlow": { "$ref": "#/$defs/maturity" },
+        "businessValue": { "$ref": "#/$defs/maturity" }
+      }
+    },
+    "turnSignal": {
+      "type": "object",
+      "description": "一筆逐輪訊號：turn 是「訊號第幾次變化並落盤」的單調遞增序號（從 1 起算，不保證與對話輪次一對一——連續相同的訊號重複落盤只記一筆，同一輪內訊號變兩次則有兩筆）；phase 與 axisMaturity 是當時的判定快照；intentCategory 選填。",
+      "required": ["turn", "phase", "axisMaturity"],
+      "additionalProperties": false,
+      "properties": {
+        "turn": { "type": "integer", "minimum": 1 },
+        "phase": { "$ref": "#/$defs/phase" },
+        "axisMaturity": { "$ref": "#/$defs/axisMaturity" },
+        "intentCategory": { "$ref": "#/$defs/intentCategory" }
+      }
+    },
     "contradiction": {
       "type": "object",
       "required": ["description", "resolved"],

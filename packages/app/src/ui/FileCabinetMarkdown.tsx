@@ -6,6 +6,7 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { parseMarkdownBlocks } from "./FileCabinetModel";
 import { renderSafeText } from "./renderSafeText";
+import { TOKENS } from "./theme";
 
 /** 把 markdown 原文渲染成安全節點（純文字＋標題／清單子集，全程不 innerHTML）。 */
 export function FileCabinetMarkdown({ markdown }: { markdown: string }): ReactNode {
@@ -41,7 +42,7 @@ export function FileCabinetMarkdown({ markdown }: { markdown: string }): ReactNo
 }
 
 const styles: Record<string, CSSProperties> = {
-  doc: { fontFamily: "system-ui, sans-serif", color: "#1a1a1a", lineHeight: 1.6, fontSize: 15 },
+  doc: { fontFamily: "system-ui, sans-serif", color: TOKENS.text, lineHeight: 1.6, fontSize: 15 },
   h1: { fontSize: 22, fontWeight: 700, margin: "0 0 12px" },
   h2: { fontSize: 18, fontWeight: 700, margin: "18px 0 8px" },
   h3: { fontSize: 16, fontWeight: 600, margin: "14px 0 6px" },

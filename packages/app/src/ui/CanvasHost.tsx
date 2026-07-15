@@ -13,11 +13,14 @@
 // Excalidraw（違者 tools/arch-guardrails 會擋）。
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "../scene-bridge/excalidrawMount";
-import { bindExcalidrawApi } from "../scene-bridge/index";
+import { bindExcalidrawApi, sceneToViewport } from "../scene-bridge/index";
 import type { ExcalidrawApiLike } from "../scene-bridge/types";
 import { attachPenOnlyInterceptor } from "../spike/penOnlyHostInterceptor";
+import { DEFAULT_BATCH_INTERVAL_MS } from "./batchScheduler";
 import { CheatSheetOverlay } from "./CheatSheetOverlay";
+import { activeCursorGesture, GhostCursor } from "./GhostCursor";
 import { DEFAULT_PEN_ONLY, isHumanInkStart, resolvePenOnly } from "./penOnlyMode";
+import { prefersReducedMotion, TOKENS } from "./theme";
 import { useBatchDrawing } from "./useBatchDrawing";
 import type { CanvasHostProps } from "./canvasHostTypes";
 
@@ -57,12 +60,6 @@ function defaultBindApi(api: ExcalidrawImperativeAPI): void | Promise<void> {
   return bindExcalidrawApi(toBridgeApi(api));
 }
 
-/** 讀系統的減少動態偏好；沒有 matchMedia（如 jsdom）時保守回 false。 */
-function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 export function CanvasHost({
   penOnly = DEFAULT_PEN_ONLY,
   drawing,
@@ -71,10 +68,23 @@ export function CanvasHost({
   mount,
   clock,
   reducedMotion = prefersReducedMotion(),
+  uiTheme,
+  handedness = "right",
+  toScreen = sceneToViewport,
 }: CanvasHostProps) {
   const InjectedMount = mount;
   const { builtinPenMode, hostInterception } = resolvePenOnly(penOnly);
+  // 慣用手鏡像（純版面）：left（左手握筆）時「？」鈕與藥丸整層對調到另一側，
+  // 兩顆一起換邊、不會互撞（決策 2026-07-12 revoke-theme-exemption 第 4 條）。
+  const mirrored = handedness === "left";
   const { drawState, interrupt } = useBatchDrawing(drawing, clock, onHumanInterrupt, reducedMotion);
+
+  // 幽靈游標（F2b）：AI 上畫中且沒有 reduced-motion 才出；人一動筆（interrupt →
+  // drawState.active 熄）立刻消失讓位。目標＝下一批的手勢（游標先到位、元素再登場）。
+  const ghostGesture =
+    !reducedMotion && drawState.active && drawing
+      ? activeCursorGesture(drawing.batches, drawState.drawnBatches)
+      : null;
 
   const surfaceRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
@@ -129,16 +139,29 @@ export function CanvasHost({
       <div ref={surfaceRef} data-testid="canvas-host-surface" style={styles.surface}>
         {InjectedMount ? (
           // 注入的假件（測試）：直接渲染，不碰 Excalidraw。
-          <InjectedMount penModeEnabled={builtinPenMode} onExcalidrawAPI={handleApi} />
+          <InjectedMount penModeEnabled={builtinPenMode} uiTheme={uiTheme} onExcalidrawAPI={handleApi} />
         ) : (
           <Suspense fallback={<div style={styles.loading}>載入畫布中…</div>}>
-            <DefaultMount penModeEnabled={builtinPenMode} onExcalidrawAPI={handleApi} />
+            <DefaultMount penModeEnabled={builtinPenMode} uiTheme={uiTheme} onExcalidrawAPI={handleApi} />
           </Suspense>
         )}
       </div>
 
+      {ghostGesture !== null && (
+        <GhostCursor
+          gesture={ghostGesture}
+          toScreen={toScreen}
+          clock={clock}
+          travelMs={drawing?.intervalMs ?? DEFAULT_BATCH_INTERVAL_MS}
+        />
+      )}
+
       {drawState.active && (
-        <div role="status" aria-live="polite" style={styles.pill}>
+        <div
+          role="status"
+          aria-live="polite"
+          style={mirrored ? { ...styles.pill, ...styles.pillMirrored } : styles.pill}
+        >
           <span>jarvis 畫圖中…</span>
           <button type="button" aria-label="停止畫圖" style={styles.pillStop} onClick={() => interrupt("stop-button")}>
             停
@@ -150,7 +173,7 @@ export function CanvasHost({
         ref={helpButtonRef}
         type="button"
         aria-label="操作小抄"
-        style={styles.help}
+        style={mirrored ? { ...styles.help, ...styles.helpMirrored } : styles.help}
         onClick={() => setCheatOpen(true)}
       >
         ？
@@ -165,7 +188,7 @@ const styles: Record<string, React.CSSProperties> = {
   // touchAction:none 把手勢處理權交給 Excalidraw／宿主攔截器，不讓瀏覽器搶走。
   host: { position: "relative", width: "100%", height: "100%", touchAction: "none" },
   surface: { position: "absolute", inset: 0 },
-  loading: { padding: 16, fontFamily: "system-ui, sans-serif", color: "#666" },
+  loading: { padding: 16, fontFamily: "system-ui, sans-serif", color: TOKENS.textSecondary },
   pill: {
     position: "absolute",
     top: 12,
@@ -175,18 +198,20 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 10,
     padding: "6px 10px 6px 14px",
     borderRadius: 999,
-    background: "rgba(30, 30, 30, 0.86)",
-    color: "#fff",
+    background: TOKENS.overlaySurface,
+    color: TOKENS.overlayText,
     fontSize: 13,
     fontFamily: "system-ui, sans-serif",
     zIndex: 10,
   },
+  // 左手鏡像：藥丸跟「？」鈕整層對調（藥丸去右、鈕去左），兩顆不互撞。
+  pillMirrored: { left: "auto", right: 12 },
   pillStop: {
     border: "none",
     borderRadius: 999,
     padding: "2px 10px",
-    background: "rgba(255, 255, 255, 0.18)",
-    color: "#fff",
+    background: TOKENS.overlayButton,
+    color: TOKENS.overlayText,
     fontSize: 13,
     cursor: "pointer",
   },
@@ -197,12 +222,13 @@ const styles: Record<string, React.CSSProperties> = {
     width: 32,
     height: 32,
     borderRadius: "50%",
-    border: "1px solid #d0d0d0",
-    background: "#ffffff",
-    color: "#333",
+    border: `1px solid ${TOKENS.borderStrong}`,
+    background: TOKENS.surface,
+    color: TOKENS.text,
     fontSize: 16,
     lineHeight: 1,
     cursor: "pointer",
     zIndex: 10,
   },
+  helpMirrored: { right: "auto", left: 12 },
 };

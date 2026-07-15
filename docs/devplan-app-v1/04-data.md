@@ -57,6 +57,8 @@ interface DiagramEntry {
 }
 ```
 
+mermaidDraft 是「這張圖的 AI 草稿（.mmd 檔）留在卷宗哪裡」的顯式紀錄（2026-07-15 D6 收斂，原 T-26 掛帳）：遷移把 `.mmd` 條目升級成場景檔條目時，會把原 `.mmd` 路徑寫進這個欄位；在此之前這件事只靠「同 basename 的 `.mmd` 檔保留於磁碟」的隱含慣例表達。欄位選填、向後相容——更早遷移的舊 manifest 沒有此欄位，讀取端（檔案櫃）優先讀欄位、無欄位時回退同 basename 慣例。欄位值必須是卷宗內正典路徑（`diagrams/<名>.mmd`），與 sceneFile 過同一道正典化防線（safeManifestKey），夾帶 `../` 等逃逸寫法一律 fail-closed。註記一筆已知的兩層語意分歧：session.json 內同名欄位目前由引擎裝的是 Mermaid「原文」（僅供 session 追溯），不是路徑；落盤層寫 diagrams.json 時只認正典路徑、原文不落入 manifest，兩層收斂另行處理。
+
 approxNote 的規則整段引用 [spec/09 的 ADR-12 條目](../../spec/09-architecture-decisions.md)（已拍板 2026-07-10；歷史草稿：[adr-drafts](../design-2026-07-10/adr-drafts/adr-scene-json-truth.md)）：「近似」只發生在 AI 起草階段——圖型不在 mermaid-to-excalidraw 原生支援的五種（flowchart、sequence、class、state、ER）之內時，草稿走 skeleton 直出，approxNote 必填。approxNote 是**出生紀錄**：只要這張圖由近似草稿起家，這個欄位就永久保留供追溯（措辭如「初稿以近似畫法起草」）；畫布上那行小字註記只是起草當下的提示，人接手後可以移除，但 DiagramEntry 裡的欄位不隨之刪除。卷宗寫入器的驗證規則「近似圖必有 approxNote」不變。
 
 DiagramEntry 目前沒有獨立的 JSON Schema 檔，形狀以本節 TypeScript 型別為準，由 DossierWriter 的驗證純函式檢查；spec 回寫時再決定是否為它立第七份 schema。
@@ -217,7 +219,7 @@ interface LegendItem { symbol: string; meaning: string }   // 例如虛線代表
 遷移是**單向**的：轉入之後這份卷宗以場景 JSON 為準，不回寫 `.mmd`；雙向即時互通 v1 明確不承諾（03-architecture §7 的界線）。流程如下：
 
 1. **觸發**：卷宗第一次在 app（或桌機瀏覽器版）開啟時，偵測到 diagrams.json 存在以 `.mmd` 為鍵的 v1 條目，即提示使用者「這份卷宗要轉入新格式，原始檔會原樣保留」，點頭才開始。
-2. **逐條分流**：查 `catalog.json` 該條 `catalogId` 的 `mermaidType`——屬五種原生圖型（flowchart、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram）者，經 `importMermaid` 轉成可編輯元素，場景協作層在轉入當下建立語意鍵對映表、寫入規範化場景檔、重出 SVG，條目升級為 v2 形狀（原 `.mmd` 路徑記入 `mermaidDraft`）。
+2. **逐條分流**：查 `catalog.json` 該條 `catalogId` 的 `mermaidType`——屬五種原生圖型（flowchart、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram）者，經 `importMermaid` 轉成可編輯元素，場景協作層在轉入當下建立語意鍵對映表、寫入規範化場景檔、重出 SVG，條目升級為 v2 形狀（原 `.mmd` 路徑記入 `mermaidDraft`；2026-07-15 起為顯式落盤欄位，更早遷移的卷宗無此欄位，讀取端以同 basename 慣例回退，見 §3.1）。
 3. **其餘走保底鏈**：非原生五種（journey、mindmap、table 等）**不自動轉**——遷移程式是決定性腳本，不呼叫 AI、零花費、可離線，所以也不產近似圖。這些條目保持 v1 形狀原地不動，並在遷移結果摘要裡列為「待對談中重畫」；下次對談該圖被更新時，依 ADR-12 保底鏈由 AI 走 skeleton 直出（必附 approxNote），驗不過則 fail-closed 改貼文字表格，全程不出現靜態圖片。
 4. **可重入（re-entrant，重跑不壞資料）**：判斷「這條已完成」的條件是條目已有 `sceneFile` 且該場景檔存在，重跑時跳過；寫入採兩階段——先寫暫存檔，該條的場景檔、SVG、diagrams.json 更新全部成功才改名就位——中途斷電或轉換丟例外時，卷宗停留在「部分條目已遷移、其餘仍是 v1」的合法混合狀態，再跑一次就從斷點接續。這條可重入要求同時是發版檢查清單的規定（04 補遺第三節：資料格式遷移程式必須可重入）。
 5. **原檔不可侵犯**：`.mmd` 與既有 `.png` 一律原樣保留（O-1 精神：不破壞使用者既有檔案）；遷移只新增檔案與更新 `.design/` 索引。

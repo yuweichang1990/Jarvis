@@ -30,6 +30,19 @@ export function removeAiBatch(
   return elements.filter((el) => !doomed.has(el.id));
 }
 
+/**
+ * 整批替換的「取出」半段（removeAiBatch 的補集）：只留同 frameTag 的 AI 元素與其
+ * 綁定文字，順序照原陣列。中斷續畫（resumeDrawing.ts）用它從舊計畫撈出「這張圖
+ * 該有的 AI 元素」整批重上。純函式：回傳新陣列。
+ */
+export function extractAiBatch(
+  elements: readonly ExcalidrawElementLike[],
+  frameTag: string,
+): ExcalidrawElementLike[] {
+  const wanted = collectAiIds(elements, frameTag);
+  return elements.filter((el) => wanted.has(el.id));
+}
+
 function convertBatch(
   skeletons: readonly SkeletonElement[],
   convert: ConvertFn,
@@ -56,23 +69,42 @@ function updateLabelInPlace(
 }
 
 /**
- * 兩軌套用的純核心。existing 是當前場景元素，skeletons 是通過 skeleton-draft schema
- * 驗證的草稿元素，convert 是（可注入的）官方骨架轉換器。
+ * 兩軌套用的計畫形：base＝移除與就地改字一次到位後的底座，added＝要新登場的元素。
+ * 分批上畫（planBatches.ts）靠這個切面演出「底座先定、新元素分批長出來」；
+ * 不變式：[...base, ...added] 恆等於一次到位的套用結果（applySkeletonToElements）。
  */
-export function applySkeletonToElements(
+export interface SkeletonApplyPlan {
+  base: ExcalidrawElementLike[];
+  added: ExcalidrawElementLike[];
+}
+
+/**
+ * 兩軌套用的純核心（計畫形）。existing 是當前場景元素，skeletons 是通過 skeleton-draft
+ * schema 驗證的草稿元素，convert 是（可注入的）官方骨架轉換器。
+ */
+export function planSkeletonApplication(
   existing: readonly ExcalidrawElementLike[],
   skeletons: readonly SkeletonElement[],
   mode: ApplyMode,
   convert: ConvertFn,
-): ExcalidrawElementLike[] {
+): SkeletonApplyPlan {
   const frameTag = validateSkeletonBatch(skeletons);
 
   if (mode === "draft" || mode === "replace") {
     const base = mode === "replace" ? removeAiBatch(existing, frameTag) : [...existing];
-    return [...base, ...convertBatch(skeletons, convert)];
+    return { base, added: convertBatch(skeletons, convert) };
   }
 
-  // update 軌：語意鍵 upsert（只以正典 AI 元素為對象，複製品不進這張表）。
+  return planUpdateTrack(existing, skeletons, frameTag, convert);
+}
+
+/** update 軌：語意鍵 upsert（只以正典 AI 元素為對象，複製品不進這張表）。 */
+function planUpdateTrack(
+  existing: readonly ExcalidrawElementLike[],
+  skeletons: readonly SkeletonElement[],
+  frameTag: string,
+  convert: ConvertFn,
+): SkeletonApplyPlan {
   const aiByKey = new Map<string, ExcalidrawElementLike>();
   for (const el of existing) {
     const meta = canonicalAiMetaOf(el);
@@ -107,19 +139,31 @@ export function applySkeletonToElements(
   }
 
   // 3. 新鍵元素加入：排版錨點放在既有 AI 元素的下緣之下，避免壓到人排的版面。
+  //    這批「新登場」的元素獨立回傳（added），讓分批上畫只讓新元素分批、其餘一次到位。
   const newSkeletons = skeletons.filter((sk) => !aiByKey.has(sk.semanticKey));
-  if (newSkeletons.length > 0) {
-    let maxBottom = 0;
-    for (const el of next) {
-      if (canonicalAiMetaOf(el)?.frameTag === frameTag) maxBottom = Math.max(maxBottom, el.y + el.height);
-    }
-    const resolveKeyToId = (key: string): string | undefined => aiByKey.get(key)?.id;
-    const converted = convertBatch(newSkeletons, convert, {
-      originY: maxBottom > 0 ? maxBottom + 100 : 80,
-      resolveKeyToId,
-    });
-    next = [...next, ...converted];
-  }
+  if (newSkeletons.length === 0) return { base: next, added: [] };
 
-  return next;
+  let maxBottom = 0;
+  for (const el of next) {
+    if (canonicalAiMetaOf(el)?.frameTag === frameTag) maxBottom = Math.max(maxBottom, el.y + el.height);
+  }
+  const resolveKeyToId = (key: string): string | undefined => aiByKey.get(key)?.id;
+  const converted = convertBatch(newSkeletons, convert, {
+    originY: maxBottom > 0 ? maxBottom + 100 : 80,
+    resolveKeyToId,
+  });
+  return { base: next, added: converted };
+}
+
+/**
+ * 兩軌套用的純核心（一次到位形）。行為與計畫形完全一致：底座接上新元素。
+ */
+export function applySkeletonToElements(
+  existing: readonly ExcalidrawElementLike[],
+  skeletons: readonly SkeletonElement[],
+  mode: ApplyMode,
+  convert: ConvertFn,
+): ExcalidrawElementLike[] {
+  const { base, added } = planSkeletonApplication(existing, skeletons, mode, convert);
+  return [...base, ...added];
 }

@@ -38,16 +38,29 @@ function remapRef(ref: unknown, idMap: Map<string, string>): unknown {
  * （用轉換器原始 id，穩定可讀），其餘用「catalogId/型別:流水號」；撞鍵加 #N 去重
  * （鍵是跨輪 upsert 的比對鍵，必須唯一）。id 重寫後，箭頭 start/end、frame children
  * 與 frameId 的指涉同步改指新 id。純函式：回傳新陣列與新元素物件，不動輸入。
+ *
+ * 語意鍵同時放頂層 semanticKey：importMermaid 改為只解析不畫之後，補鍵後的骨架要能
+ * 直接通過 skeleton 批次驗證（validateSkeletonBatch），走 applySkeleton 單一畫圖路徑；
+ * 上畫前 planBatches 會剝掉這個驗證用欄位，不殘留到場景元素上。
  */
 export function tagImportedSkeletons(
   skeletons: readonly ImportedSkeleton[],
   catalogId: string,
 ): ImportedSkeleton[] {
   const used = new Map<string, number>();
+  const assigned = new Set<string>();
+  // 撞鍵去重要對「已發出的鍵」查重，不能只數 base 出現次數——否則真實標籤剛好叫
+  // 「A#2」時會與加序號製造出的「A#2」相撞（語意鍵是跨輪 upsert 比對鍵，必須唯一）。
   const uniquify = (base: string): string => {
-    const count = (used.get(base) ?? 0) + 1;
+    let count = (used.get(base) ?? 0) + 1;
+    let candidate = count === 1 ? base : `${base}#${count}`;
+    while (assigned.has(candidate)) {
+      count += 1;
+      candidate = `${base}#${count}`;
+    }
     used.set(base, count);
-    return count === 1 ? base : `${base}#${count}`;
+    assigned.add(candidate);
+    return candidate;
   };
 
   // 第一遍：決定每個元素的語意鍵與新 id（舊 id → 新 id 映射表）。
@@ -74,6 +87,7 @@ export function tagImportedSkeletons(
     const next: ImportedSkeleton = {
       ...el,
       id: deterministicId(semanticKey),
+      semanticKey,
       customData: withAiMeta(el.customData as Record<string, unknown> | undefined, semanticKey),
     };
     if (el.start !== undefined) next.start = remapRef(el.start, idMap);

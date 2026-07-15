@@ -5,6 +5,7 @@
 // 什麼時候自動收，是 useConnectionStatus 的事（狀態與呈現分離，才好測）。
 import type { CSSProperties } from "react";
 import { BANNER_COPY, type ConnectionStatus } from "./globalUiTypes";
+import { TOKENS } from "./theme";
 
 export interface ConnectionBannerProps {
   status: ConnectionStatus;
@@ -36,6 +37,6 @@ const base: CSSProperties = {
 };
 
 const styles: Record<string, CSSProperties> = {
-  offline: { ...base, background: "#5b3a00", color: "#fff3d6" },
-  recovering: { ...base, background: "#0f5132", color: "#d1f4e0" },
+  offline: { ...base, background: TOKENS.bannerWarnSurface, color: TOKENS.bannerWarnText },
+  recovering: { ...base, background: TOKENS.bannerOkSurface, color: TOKENS.bannerOkText },
 };

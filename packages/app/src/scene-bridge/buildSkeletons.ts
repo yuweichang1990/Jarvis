@@ -3,6 +3,7 @@
 // 產出同一批 id——這讓「replace 軌清舊上新」與「upsert 軌同鍵保 id」都有穩定地基。
 import { SceneApplyError } from "./errors";
 import { deterministicId, frameTagOfKey, withAiMeta } from "./aiMeta";
+import { colorOf, tryEntityKeyOf } from "./entitySignature";
 import type { SkeletonElement } from "./types";
 
 const NODE_WIDTH = 200;
@@ -84,14 +85,32 @@ export function buildExcalidrawSkeletons(
       y: originY + row * GRID_Y_GAP,
       customData: withAiMeta(undefined, sk.semanticKey),
     };
+    // 誕生時上妝（F4）：只在元素誕生（本函式建新元素）時給節點上簽名色——色由 entityKey
+    // 決定性算出，同一節點名在不同「skeleton 直出」的圖裡必得同色。既存元素不經此路徑，
+    // 故永不回頭被改樣式（人改過的顏色天然存活）。只上元件（節點）：箭頭與 frame 不上。
+    // 上妝是裝飾、best-effort：推不出 entityKey（節點名為空這類 schema 仍放行的邊界）就
+    // 不上色、照樣把節點畫出來，絕不因為算不出簽名而讓整批畫圖失敗（保底＝不上色，非報錯）。
+    // 範圍界線：mermaid 匯入的圖走另一條路徑（planPreConverted），不經本函式、吃 Excalidraw
+    // 預設色；跨圖同色的承諾目前只在 skeleton 直出的圖之間成立（改名同步與 mermaid 路徑上妝
+    // 列 F4 deferred，見決策 2026-07-15-entity-registry）。
+    const entityKey = tryEntityKeyOf(sk.semanticKey);
+    const strokeColor = entityKey !== undefined ? colorOf(entityKey) : undefined;
     if (sk.type === "text") {
-      built.push({ ...base, type: "text", text: sk.label ?? "", width: NODE_WIDTH, height: 24 });
+      built.push({
+        ...base,
+        type: "text",
+        text: sk.label ?? "",
+        width: NODE_WIDTH,
+        height: 24,
+        ...(strokeColor !== undefined ? { strokeColor } : {}),
+      });
     } else {
       built.push({
         ...base,
         type: sk.type,
         width: NODE_WIDTH,
         height: NODE_HEIGHT,
+        ...(strokeColor !== undefined ? { strokeColor } : {}),
         ...(sk.label !== undefined ? { label: { text: sk.label } } : {}),
       });
     }

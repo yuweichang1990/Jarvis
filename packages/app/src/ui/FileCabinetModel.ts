@@ -1,7 +1,7 @@
 // 檔案櫃的決定性純函式（T-23）。同輸入永遠同輸出，可單元測試——把「檔案系統列出來的東西」
 // 整理成畫面要的卷宗檢視，判斷孤兒圖，結構驗證場景檔，解析 markdown 安全子集。碰 IO 與 React
 // 的部分不在這裡（在 FileCabinetStore.ts 與 FileCabinet.tsx）。
-import { safeSceneFile } from "../lib/safeManifestKey";
+import { safeMmdFile, safeSceneFile } from "../lib/safeManifestKey";
 import { CABINET_COPY } from "./FileCabinetTypes";
 
 // safeSceneFile 已抽成 packages/app/src/lib/safeManifestKey.ts 與 T-26 遷移共用（行為不變）；
@@ -26,6 +26,7 @@ export interface DiagramItem {
   catalogId?: string;
   approxNote: string | null;
   svgPath: string | null; // 匯出 SVG 的相對路徑（存在才有）
+  mermaidDraftPath: string | null; // AI 草稿留檔（.mmd）的相對路徑（存在才有，D6）
   orphan: OrphanKind | null;
 }
 
@@ -40,6 +41,7 @@ export interface ManifestEntry {
   catalogId?: string;
   name?: string;
   approxNote?: string | null;
+  mermaidDraft?: string | null; // 選填（D6）：AI 草稿留檔的正典相對路徑；舊 manifest 沒有
 }
 export type Manifest = Record<string, ManifestEntry>;
 
@@ -92,8 +94,22 @@ export function buildDossierView(input: {
   const scenesPresent = new Set(
     input.diagramFiles.map(sceneBase).filter((b): b is string => b !== null),
   );
+  const mmdPresent = new Set(
+    input.diagramFiles.filter((f) => f.endsWith(".mmd")).map((f) => `${DIAGRAMS_PREFIX}${f}`),
+  );
   const svgFor = (base: string): string | null =>
     svgPresent.has(`${base}.svg`) ? `${DIAGRAMS_PREFIX}${base}.svg` : null;
+  // D6：草稿路徑——manifest 顯式欄位優先（值先過 safeMmdFile 正典化，壞值 fail-closed
+  // 回 null、不回退，原始值絕不進任何路徑欄位）；無欄位時回退舊慣例（同 basename 的
+  // .mmd 檔在磁碟才有）。兩條路都要求檔案實際存在，不憑空造路徑。
+  const draftFor = (entry: ManifestEntry | undefined, base: string): string | null => {
+    if (typeof entry?.mermaidDraft === "string") {
+      const canonical = safeMmdFile(entry.mermaidDraft);
+      return canonical !== null && mmdPresent.has(canonical) ? canonical : null;
+    }
+    const conventional = `${DIAGRAMS_PREFIX}${base}.mmd`;
+    return mmdPresent.has(conventional) ? conventional : null;
+  };
 
   const byScene = new Map<string, DiagramItem>();
   const invalid: DiagramItem[] = [];
@@ -103,7 +119,7 @@ export function buildDossierView(input: {
     if (canonical === null) {
       // H1 fail-closed：不合正典的鍵標為 invalid，且中性化——sceneFile 設空字串（絕不放原始鍵，
       // 後續不對它做任何 I/O）、不採信 entry.name（避免用友善名冒充正常圖），原始鍵僅當顯示文字。
-      invalid.push({ sceneFile: "", name: key, approxNote: null, svgPath: null, orphan: "invalid" });
+      invalid.push({ sceneFile: "", name: key, approxNote: null, svgPath: null, mermaidDraftPath: null, orphan: "invalid" });
       continue;
     }
     const base = canonical.slice(DIAGRAMS_PREFIX.length, -SCENE_SUFFIX.length);
@@ -114,6 +130,7 @@ export function buildDossierView(input: {
       catalogId: entry.catalogId,
       approxNote: entry.approxNote ?? null,
       svgPath: svgFor(base),
+      mermaidDraftPath: draftFor(entry, base),
       orphan: present ? null : "missing-file",
     });
   }
@@ -126,6 +143,7 @@ export function buildDossierView(input: {
       name: base,
       approxNote: null,
       svgPath: svgFor(base),
+      mermaidDraftPath: draftFor(undefined, base),
       orphan: "unlisted",
     });
   }

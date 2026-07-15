@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import type {
   AssetsPort,
   DossierPort,
+  DrawOutcome,
   EngineDossierPlan,
   GuidePort,
   Phase,
@@ -82,8 +83,14 @@ export function makeScenePort(): MemoryScene {
     async importMermaid(): Promise<readonly unknown[]> {
       return [];
     },
-    applySkeleton(sk: readonly unknown[], mode: "draft" | "replace" | "update"): void {
+    // 上畫合約已改非同步（決策 2026-07-12 sceneport-async-batch-draw）：
+    // 回 Promise<DrawOutcome>，重放假件一律當「整張畫完」。
+    async applySkeleton(
+      sk: readonly unknown[],
+      mode: "draft" | "replace" | "update",
+    ): Promise<DrawOutcome> {
       applied.push({ mode, count: sk.length });
+      return { status: "completed" };
     },
     readScene(): SceneDigest {
       return structuredClone(EMPTY_DIGEST);

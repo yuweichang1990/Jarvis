@@ -418,6 +418,35 @@ def test_propose_diagram_dossier_occupied_by_file_fails_before_ack(
     assert "正在畫" not in resp["result"]["content"][0]["text"]
 
 
+def test_propose_diagram_catalog_load_error_keeps_raw_out_of_error_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """佈署副本 catalog.json 遺失：白話行進 error、英文原文降到 raw 通道。
+
+    決策 2026-07-12-error-plain-language-layer 第 3 點：第三方英文原文不進
+    對話面向的 error 欄位。RouterRuleError 的載入類錯誤是兩行制信封，
+    propose_diagram 必須拆信封，不得把「原文：…」整段塞進 error。
+    （in-process 直呼 _call_tool：需要改掉模組層資產路徑，不適合子行程。）
+    """
+    import mcp_server as mcp_server_mod
+
+    missing = tmp_path / "no-such-catalog.json"
+    monkeypatch.setattr(mcp_server_mod, "_CATALOG_PATH", missing)
+    server = mcp_server_mod.McpServer()
+    result = server._call_tool(
+        "propose_diagram",
+        {"dossier": str(tmp_path / "dossier"), "signal": _JOURNEY_SIGNAL},
+    )
+
+    assert result.get("isError") is True
+    payload = json.loads(result["content"][0]["text"])
+    assert payload["error"].startswith("選圖失敗：")
+    assert "讀不到" in payload["error"]  # 白話行有進對話
+    assert "原文" not in payload["error"]  # 原文行沒混進對話面向欄位
+    assert "No such file" not in payload["error"]  # 英文原文不進對話
+    assert "no-such-catalog" in payload.get("raw", "")  # 原文降到 raw 通道
+
+
 def test_concurrent_proposes_manifest_intact(mcp: McpClient, tmp_path: Path) -> None:
     """並發 propose：同一卷宗背靠背連發四種圖，四條背景執行緒同時落盤。
     卷宗寫入必須序列化——.design/diagrams.json 要能解析（不得寫壞成半截
